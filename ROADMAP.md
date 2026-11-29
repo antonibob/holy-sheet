@@ -41,6 +41,11 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-11-29 Benchmark harness (roadmap #9, bench/): general Excel scenarios
+  (sum/average formulas, group-by aggregation, sort, percent-of-total, derived
+  column) run against the real executor via an in-memory grid host and a
+  scripted mock provider; scoring recalculates live formulas; `npm run bench`
+  prints per-task accuracy + wall time. 122/122 tests (branch auto/bench-harness).
 - 2026-11-25 Multi-sheet support (roadmap #5 / issue #3): list_sheets tool,
   sheet-qualified ranges in read/formulas/aggregate/propose/create_table,
   105/105 tests (PR #14, branch auto/multi-sheet).
