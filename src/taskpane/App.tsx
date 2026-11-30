@@ -16,6 +16,15 @@ import {
 import { runAgent, trimHistory, type AgentEvent } from "./agent.js";
 import { restoreConversation, serializeConversation } from "./history.js";
 import { Markdown } from "./markdown.js";
+import {
+  IconAlert,
+  IconCheck,
+  IconNewChat,
+  IconSend,
+  IconSettings,
+  IconSpinner,
+  IconStop,
+} from "./icons.js";
 import "./App.css";
 
 const STORAGE_KEY = "ai-closer-config";
@@ -409,12 +418,13 @@ export function App() {
   return (
     <div className="chat-app">
       <div className="chat-header">
+        <img className="chat-logo" src="assets/icon-64.png" alt="" />
         <span className="chat-title">AI Closer</span>
         <span className={`status-dot ${config.apiKey ? "on" : ""}`} title={config.apiKey ? "Key set" : "No API key"} />
         <span className="chat-subtitle">{config.model}</span>
         {spend > 0 && <span className="spend">${spend.toFixed(4)}</span>}
-        <button className="icon-btn" onClick={newChat} disabled={busy} title="New chat">✚</button>
-        <button className="icon-btn" onClick={() => setSettingsOpen((o) => !o)} title="Settings">⚙</button>
+        <button className="icon-btn" onClick={newChat} disabled={busy} title="New chat" aria-label="New chat"><IconNewChat /></button>
+        <button className="icon-btn" onClick={() => setSettingsOpen((o) => !o)} title="Settings" aria-label="Settings"><IconSettings /></button>
       </div>
 
       {!isInExcel() && (
@@ -502,7 +512,9 @@ export function App() {
             case "tool":
               return (
                 <div className={`tool-card ${e.status}`} key={e.id}>
-                  <span className="tool-icon">{e.status === "running" ? "◐" : e.status === "done" ? "✓" : "!"}</span>
+                  <span className="tool-icon">
+                    {e.status === "running" ? <IconSpinner /> : e.status === "done" ? <IconCheck /> : <IconAlert />}
+                  </span>
                   <span className="tool-label">{e.label}</span>
                   {e.detail && <span className="tool-detail">{e.detail}</span>}
                 </div>
@@ -533,9 +545,9 @@ export function App() {
           placeholder={config.apiKey ? "Ask AI Closer…" : "Add your OpenRouter key to start"}
         />
         {busy ? (
-          <button className="send-btn stop" onClick={stop} title="Stop">■</button>
+          <button className="send-btn stop" onClick={stop} title="Stop" aria-label="Stop"><IconStop /></button>
         ) : (
-          <button className="send-btn" onClick={() => void send(input)} disabled={!config.apiKey} title="Send">➤</button>
+          <button className="send-btn" onClick={() => void send(input)} disabled={!config.apiKey} title="Send" aria-label="Send"><IconSend /></button>
         )}
       </div>
     </div>

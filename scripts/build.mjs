@@ -39,7 +39,7 @@ copyFileSync("src/commands/commands.html", "dist/commands.html");
 // scripts/gen-icons.py regenerates them (npm run icons) and is no longer part
 // of the build: it was the only reason a build needed Python, and `python` is
 // not on PATH by default on Windows, where it opens a Store shortcut instead.
-for (const size of [16, 32, 80]) {
+for (const size of [16, 32, 64, 80]) {
   copyFileSync(`src/assets/icon-${size}.png`, `dist/assets/icon-${size}.png`);
 }
 // Manifest is served from dist so the Trusted Catalog can point at
