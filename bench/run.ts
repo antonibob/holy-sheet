@@ -18,6 +18,9 @@ export async function runTask(task: BenchTask): Promise<TaskResult> {
   const execute = createExecutor({
     host: bench.host,
     stageWrite: (write: PendingWrite) => bench.applyWrite(write),
+    stageChart: () => {
+      // Bench tasks never propose charts; if one does, no-op (nothing to render).
+    },
   });
 
   const started = performance.now();
