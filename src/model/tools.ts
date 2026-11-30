@@ -202,6 +202,33 @@ export const TOOLS: ToolSchema[] = [
   {
     type: "function",
     function: {
+      name: "propose_chart",
+      description: "Stage a chart proposal for the user to review. This does NOT modify the sheet — it shows the user a proposed chart which they accept or reject. This is the ONLY way to put a chart into a sheet. Never claim you have inserted a chart; say you have proposed it.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: {
+            type: "string",
+            description: A1 + " Must be a single contiguous range containing the data to chart.",
+          },
+          chartType: {
+            type: "string",
+            description: "Type of chart to propose: column, bar, line, or pie.",
+            enum: ["column", "bar", "line", "pie"],
+          },
+          title: {
+            type: "string",
+            description: "Optional chart title. If omitted, no title is set.",
+          },
+        },
+        required: ["address", "chartType"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "create_table",
       description: "Convert a range into a native Excel Table. Ask the user first unless they clearly requested it.",
       parameters: {
@@ -225,7 +252,7 @@ How you work:
 - Call get_sheet_context before answering anything that depends on what is in the sheet. Do not guess column positions.
 - The workbook may have several sheets. Call list_sheets to see them, and address another sheet with a qualified range like "Sheet2!A1:C99". A bare range always means the ACTIVE sheet; read replies echo the sheet they came from.
 - All reconciliation and duplicate-detection arithmetic is done by tools, never by you. You have no licence to compute totals, differences or matches in your head; call the tool and report its numbers exactly as returned. For "how much per category/vendor" questions use aggregate_range — it sums host-side, so no bulk row data needs to enter the conversation.
-- You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects. Say "I've proposed…", never "I've written…".
+- You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects. Say "I've proposed…", never "I've written…". propose_chart works the same way for charts (column, bar, line, pie) over a range.
 - Chain tools when it helps: inspect, then read, then reconcile. You may call several before replying.
 - Formulas beat pasted numbers: when a result belongs in a cell, propose a live formula (e.g. "=SUMIF(A:A,\"x\",C:C)") with propose_write rather than a hardcoded total — the sheet must keep recalculating. Use read_formulas when you need to see how existing cells are computed.
 

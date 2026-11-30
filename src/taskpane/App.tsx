@@ -5,8 +5,9 @@ import {
   type ModelOption,
 } from "../model/client.js";
 import { SYSTEM_PROMPT } from "../model/tools.js";
-import { createExecutor, type PendingWrite } from "../office/executor.js";
+import { createExecutor, type PendingChart, type PendingWrite } from "../office/executor.js";
 import {
+  applyChart,
   applyWrite,
   excelHost,
   isInExcel,
@@ -64,6 +65,13 @@ type Entry =
       status: "pending" | "applied" | "reverted" | "rejected";
       applied?: AppliedWrite;
       error?: string;
+    }
+  | {
+      kind: "chart";
+      id: string;
+      chart: PendingChart;
+      status: "pending" | "applied" | "rejected";
+      error?: string;
     };
 
 const TOOL_LABELS: Record<string, string> = {
@@ -74,6 +82,7 @@ const TOOL_LABELS: Record<string, string> = {
   reconcile_columns: "Reconciling",
   find_duplicates: "Checking for duplicates",
   propose_write: "Preparing a change",
+  propose_chart: "Preparing a chart",
   create_table: "Creating a table",
 };
 
@@ -142,6 +151,35 @@ function WriteDiff({ entry, onAccept, onReject, onRevert }: {
         </div>
       )}
       {status === "reverted" && <div className="write-state">Reverted</div>}
+      {status === "rejected" && <div className="write-state">Discarded — sheet unchanged</div>}
+    </div>
+  );
+}
+
+/** Card for a staged chart proposal. */
+function ChartCard({ entry, onAccept, onReject }: {
+  entry: Extract<Entry, { kind: "chart" }>;
+  onAccept: () => void;
+  onReject: () => void;
+}) {
+  const { chart, status } = entry;
+  return (
+    <div className={`write-card ${status}`}>
+      <div className="write-head">
+        <span className="write-note">{chart.title ?? `Proposed ${chart.chartType} chart`}</span>
+        <span className="write-addr">{chart.address}</span>
+      </div>
+      <div className="md-table-wrap">
+        <span className="write-state">{chart.chartType} chart over {chart.address}</span>
+      </div>
+      {entry.error && <div className="write-error">{entry.error}</div>}
+      {status === "pending" && (
+        <div className="write-actions">
+          <button className="btn primary" onClick={onAccept}>Insert chart</button>
+          <button className="btn ghost" onClick={onReject}>Discard</button>
+        </div>
+      )}
+      {status === "applied" && <div className="write-state">Inserted</div>}
       {status === "rejected" && <div className="write-state">Discarded — sheet unchanged</div>}
     </div>
   );
@@ -270,6 +308,22 @@ export function App() {
     [patch],
   );
 
+  const acceptChart = useCallback(
+    async (id: string, chart: PendingChart) => {
+      try {
+        await applyChart(chart);
+        patch(id, (e) => (e.kind === "chart" ? { ...e, status: "applied" } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "chart"
+            ? { ...e, error: err instanceof Error ? err.message : String(err) }
+            : e,
+        );
+      }
+    },
+    [patch],
+  );
+
   const revert = useCallback(
     async (id: string, applied?: AppliedWrite) => {
       if (!applied) return;
@@ -370,6 +424,7 @@ export function App() {
       const execute = createExecutor({
         host: excelHost,
         stageWrite: (write) => push({ kind: "write", id: nextId(), write, status: "pending" }),
+        stageChart: (chart) => push({ kind: "chart", id: nextId(), chart, status: "pending" }),
       });
 
       convo.current = trimHistory([...convo.current, { role: "user", content: prompt }]);
@@ -515,6 +570,15 @@ export function App() {
                   onAccept={() => void acceptWrite(e.id, e.write)}
                   onReject={() => patch(e.id, (x) => (x.kind === "write" ? { ...x, status: "rejected" } : x))}
                   onRevert={() => void revert(e.id, e.applied)}
+                />
+              );
+            case "chart":
+              return (
+                <ChartCard
+                  key={e.id}
+                  entry={e}
+                  onAccept={() => void acceptChart(e.id, e.chart)}
+                  onReject={() => patch(e.id, (x) => (x.kind === "chart" ? { ...x, status: "rejected" } : x))}
                 />
               );
             case "error":

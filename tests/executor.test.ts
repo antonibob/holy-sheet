@@ -106,13 +106,13 @@ describe("executor dispatch", () => {
   const stageNoop = () => {};
 
   it("rejects an unknown tool", async () => {
-    const exec = createExecutor({ host: fakeHost([]), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost([]), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await exec(call("nope"));
     expect(res.isError).toBe(true);
   });
 
   it("requires an address rather than guessing one", async () => {
-    const exec = createExecutor({ host: fakeHost([]), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost([]), stageWrite: stageNoop, stageChart: stageNoop });
     expect((await exec(call("read_range"))).isError).toBe(true);
     expect((await exec(call("reconcile_columns", { columnA: 0, columnB: 1 }))).isError).toBe(true);
   });
@@ -121,19 +121,20 @@ describe("executor dispatch", () => {
     const exec = createExecutor({
       host: fakeHost([["GL", "Bank"], [100, 100]]),
       stageWrite: stageNoop,
+      stageChart: stageNoop,
     });
     const res = await exec(call("reconcile_columns", { address: "A1:B2", columnA: "0", columnB: "1" }));
     expect(res.isError).toBeUndefined();
   });
 
   it("refuses to reconcile a column against itself", async () => {
-    const exec = createExecutor({ host: fakeHost([["a", "b"]]), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost([["a", "b"]]), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await exec(call("reconcile_columns", { address: "A1:B1", columnA: 1, columnB: 1 }));
     expect(res.isError).toBe(true);
   });
 
   it("rejects out-of-bounds column indices instead of reconciling blanks", async () => {
-    const exec = createExecutor({ host: fakeHost([["GL", "Bank"], [1, 1]]), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost([["GL", "Bank"], [1, 1]]), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await exec(call("reconcile_columns", { address: "A1:B2", columnA: 0, columnB: 7 }));
     expect(res.isError).toBe(true);
     expect(String((res.content as { error: string }).error)).toMatch(/out of bounds/);
@@ -149,7 +150,7 @@ describe("executor dispatch", () => {
       ],
       "A5:B7",
     );
-    const exec = createExecutor({ host, stageWrite: stageNoop });
+    const exec = createExecutor({ host, stageWrite: stageNoop, stageChart: stageNoop });
     const res = await exec(call("reconcile_columns", { address: "A5:B7", columnA: 0, columnB: 1 }));
     const c = res.content as {
       unmatchedGlRows: number[];
@@ -168,6 +169,7 @@ describe("executor dispatch", () => {
     const exec = createExecutor({
       host: fakeHost([["old"]]),
       stageWrite: (w) => staged.push(w),
+      stageChart: () => {},
     });
     const res = await exec(call("propose_write", { address: "A1", values: [["new"]], note: "set it" }));
     expect(staged).toHaveLength(1);
@@ -177,20 +179,20 @@ describe("executor dispatch", () => {
   });
 
   it("rejects a ragged write rather than writing a misaligned rectangle", async () => {
-    const exec = createExecutor({ host: fakeHost([[]]), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost([[]]), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await exec(call("propose_write", { address: "A1", values: [["a", "b"], ["c"]], note: "x" }));
     expect(res.isError).toBe(true);
   });
 
   it("rejects values that are not an array of rows", async () => {
-    const exec = createExecutor({ host: fakeHost([[]]), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost([[]]), stageWrite: stageNoop, stageChart: stageNoop });
     expect((await exec(call("propose_write", { address: "A1", values: "nope", note: "x" }))).isError).toBe(true);
     expect((await exec(call("propose_write", { address: "A1", values: ["a"], note: "x" }))).isError).toBe(true);
   });
 
   it("caps read_range rather than marshalling an unbounded selection", async () => {
     const big = Array.from({ length: 9000 }, (_, i) => [i]);
-    const exec = createExecutor({ host: fakeHost(big), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost(big), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await exec(call("read_range", { address: "A:A", maxRows: 999999 }));
     const c = res.content as { values: unknown[]; truncated: boolean };
     expect(c.values.length).toBe(5000);
@@ -199,7 +201,7 @@ describe("executor dispatch", () => {
 
   it("refuses to reconcile a range past the row ceiling instead of silently truncating", async () => {
     const big = Array.from({ length: 9000 }, () => [1, 1]);
-    const exec = createExecutor({ host: fakeHost(big), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost(big), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await exec(call("reconcile_columns", { address: "A1:B9000", columnA: 0, columnB: 1 }));
     expect(res.isError).toBe(true);
     expect(String((res.content as { error: string }).error)).toMatch(/Narrow the address/);
@@ -250,7 +252,7 @@ describe("aggregate_range dispatch", () => {
   const stageNoop = () => {};
 
   it("validates arguments and bounds before aggregating", async () => {
-    const exec = createExecutor({ host: fakeHost([["A", "B", "C"], [1, 2, 3]]), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost([["A", "B", "C"], [1, 2, 3]]), stageWrite: stageNoop, stageChart: stageNoop });
     expect((await exec(call("aggregate_range", { groupBy: 0, valueColumn: 2 }))).isError).toBe(true);
     expect((await exec(call("aggregate_range", { address: "A1:C2" }))).isError).toBe(true);
     expect((await exec(call("aggregate_range", { address: "A1:C2", groupBy: 2, valueColumn: 2 }))).isError).toBe(true);
@@ -267,7 +269,7 @@ describe("aggregate_range dispatch", () => {
       ["Meals", "Deli", "n/a?"],
       ["Travel", "Rail", ""],
     ];
-    const exec = createExecutor({ host: fakeHost(sheet), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost(sheet), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await exec(call("aggregate_range", { address: "A1:C6", groupBy: 0, valueColumn: 2 }));
     const c = res.content as {
       grandSum: string;
@@ -283,7 +285,7 @@ describe("aggregate_range dispatch", () => {
 
   it("refuses to aggregate a range past the row ceiling", async () => {
     const big = Array.from({ length: 9000 }, () => ["a", 1]);
-    const exec = createExecutor({ host: fakeHost(big), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost(big), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await exec(call("aggregate_range", { address: "A1:B9000", groupBy: 0, valueColumn: 1 }));
     expect(res.isError).toBe(true);
     expect(String((res.content as { error: string }).error)).toMatch(/Narrow the address/);
@@ -301,6 +303,7 @@ describe("formula parity", () => {
         [["Qty", "Total"], ["2", "=A2*150"], ["3", "=A3*150"]],
       ),
       stageWrite: stageNoop,
+      stageChart: stageNoop,
     });
     const res = await exec(call("read_formulas", { address: "A1:B3" }));
     expect(res.isError).toBeUndefined();
@@ -312,7 +315,7 @@ describe("formula parity", () => {
   });
 
   it("read_formulas requires an address and caps rows", async () => {
-    const exec = createExecutor({ host: fakeHost([["x"]]), stageWrite: stageNoop });
+    const exec = createExecutor({ host: fakeHost([["x"]]), stageWrite: stageNoop, stageChart: stageNoop });
     expect((await exec(call("read_formulas"))).isError).toBe(true);
     const res = await exec(call("read_formulas", { address: "A1", maxRows: 999999 }));
     expect((res.content as { formulas: unknown[] }).formulas.length).toBe(1);
@@ -322,6 +325,7 @@ describe("formula parity", () => {
     const exec = createExecutor({
       host: fakeHost([["Total"], [300]], "A1:B2", [["Total"], ["=SUM(C2:C2)"]]),
       stageWrite: stageNoop,
+      stageChart: stageNoop,
     });
     const res = await exec(call("get_sheet_context"));
     const c = res.content as { sampleFormulas?: string[][] };
@@ -330,7 +334,7 @@ describe("formula parity", () => {
 
   it("propose_write stages '=' strings as live formulas and says how many", async () => {
     const staged: PendingWrite[] = [];
-    const exec = createExecutor({ host: fakeHost([["old"]]), stageWrite: (w) => staged.push(w) });
+    const exec = createExecutor({ host: fakeHost([["old"]]), stageWrite: (w) => staged.push(w), stageChart: () => {} });
     const res = await exec(
       call("propose_write", { address: "A1:B1", values: [["=SUM(C:C)", 42]], note: "add total" }),
     );
@@ -342,7 +346,7 @@ describe("formula parity", () => {
   });
 
   it("propose_write omits the formula count when there are no formulas", async () => {
-    const exec = createExecutor({ host: fakeHost([["old"]]), stageWrite: () => {} });
+    const exec = createExecutor({ host: fakeHost([["old"]]), stageWrite: () => {}, stageChart: () => {} });
     const res = await exec(call("propose_write", { address: "A1", values: [["plain"]], note: "x" }));
     const c = res.content as { formulaCells?: number };
     expect(c.formulaCells).toBeUndefined();
