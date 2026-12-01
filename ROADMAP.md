@@ -54,6 +54,13 @@ Baseline: 87/87 vitest tests passing.
   column) run against the real executor via an in-memory grid host and a
   scripted mock provider; scoring recalculates live formulas; `npm run bench`
   prints per-task accuracy + wall time. 122/122 tests (branch auto/bench-harness).
+- 2026-12-01 Chat UX parity, increment 2: tappable follow-up questions derived
+  host-side from the last run's tool results (suggestFollowUps, general
+  capabilities only) (branch auto/followups).
+- 2026-11-30 Formula parity (roadmap #2 / issue #1, closed) and aggregation
+  parity (roadmap #3 / issue #2, closed) verified present on main: read_formulas
+  tool, propose_write live-formula channel via the `formulas` assignment,
+  aggregate_range group-by — previously merged without a done-log entry.
 - 2026-11-25 Multi-sheet support (roadmap #5 / issue #3): list_sheets tool,
   sheet-qualified ranges in read/formulas/aggregate/propose/create_table,
   105/105 tests (PR #14, branch auto/multi-sheet).
