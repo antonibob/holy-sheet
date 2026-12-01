@@ -206,6 +206,32 @@ body {
   font-family: inherit;
 }
 
+/* ============ Follow-up suggestions — quiet, tappable ============ */
+.followups {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 2px 0;
+}
+.followup {
+  border: 1px solid var(--rule-strong);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  border-radius: 14px;
+  padding: 4px 10px;
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.followup:hover:not(:disabled) { border-color: var(--ink); }
+.followup:disabled { opacity: 0.5; cursor: default; }
+
 /* ============ Input — ruled field, flat ============ */
 .chat-input-wrap {
   display: flex;

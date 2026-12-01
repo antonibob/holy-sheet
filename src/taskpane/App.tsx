@@ -5,6 +5,7 @@ import {
   type ModelOption,
 } from "../model/client.js";
 import { SYSTEM_PROMPT } from "../model/tools.js";
+import type { ToolCall, ToolResult } from "../model/tools.js";
 import { createExecutor, type PendingWrite } from "../office/executor.js";
 import {
   applyWrite,
@@ -15,6 +16,7 @@ import {
 } from "../office/excelHost.js";
 import { runAgent, trimHistory, type AgentEvent } from "./agent.js";
 import { restoreConversation, serializeConversation } from "./history.js";
+import { suggestFollowUps } from "./followups.js";
 import { Markdown } from "./markdown.js";
 import "./App.css";
 
@@ -159,6 +161,8 @@ export function App() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [spend, setSpend] = useState(0);
+  /** Tappable next questions, derived from the last run's tool results. */
+  const [followUps, setFollowUps] = useState<string[]>([]);
 
   // The model-facing transcript, kept separately from what we render.
   // Restored across pane reloads so the conversation survives reopening the
@@ -211,6 +215,7 @@ export function App() {
     if (busy) return;
     convo.current = [{ role: "system", content: SYSTEM_PROMPT }];
     setEntries([]);
+    setFollowUps([]);
     try {
       localStorage.removeItem(CONVO_KEY);
     } catch {
@@ -296,6 +301,7 @@ export function App() {
         return;
       }
       setInput("");
+      setFollowUps([]);
       push({ kind: "user", id: nextId(), text: prompt });
       setBusy(true);
 
@@ -313,6 +319,8 @@ export function App() {
       };
 
       const toolEntryIds = new Map<string, string>();
+      // Every tool result of this run, for follow-up suggestions afterwards.
+      const runCalls: Array<{ call: ToolCall; result: ToolResult }> = [];
 
       const onEvent = (ev: AgentEvent) => {
         switch (ev.type) {
@@ -335,6 +343,7 @@ export function App() {
           }
           case "tool_end": {
             const id = toolEntryIds.get(ev.call.id);
+            runCalls.push({ call: ev.call, result: ev.result });
             if (!id) break;
             const payload = ev.result.content as { error?: string } | undefined;
             patch(id, (e) =>
@@ -384,6 +393,7 @@ export function App() {
       convo.current = trimHistory(outcome.messages);
       persistConvo();
       setSpend((s) => s + outcome.totalCost);
+      setFollowUps(outcome.ok ? suggestFollowUps({ calls: runCalls }) : []);
       abort.current = null;
       setBusy(false);
     },
@@ -522,6 +532,22 @@ export function App() {
           }
         })}
       </div>
+
+      {followUps.length > 0 && (
+        <div className="followups">
+          {followUps.map((fq) => (
+            <button
+              key={fq}
+              className="followup"
+              onClick={() => void send(fq)}
+              disabled={busy}
+              title={fq}
+            >
+              {fq}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="chat-input-wrap">
         <textarea
