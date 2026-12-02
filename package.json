@@ -1,7 +1,7 @@
 {
   "name": "holy-sheet",
   "version": "0.1.0",
-  "description": "On-prem spreadsheet copilot for accountants. Deterministic reconciliation engine + BYO-key OpenRouter draft layer. Flags, never silently balances.",
+  "description": "Holy Sheet: general-purpose AI assistant in Excel add-in. Chat-first copilot (formulas, aggregation, formatting, sorting, tables, multi-sheet) with BYO-key OpenRouter model; every edit staged as a reviewable diff. Legacy reconciliation engine parked.",
   "private": true,
   "type": "module",
   "scripts": {
