@@ -57,14 +57,14 @@ const call = (name: string, args: Record<string, unknown> = {}): ToolCall => ({ 
 describe("list_sheets tool", () => {
   it("returns every worksheet name", async () => {
     const stageNoop = async (w: unknown) => w;
-    const ex = createExecutor({ host: hostWithSheets(["Aug", "Sep", "Summary"]), stageWrite: stageNoop });
+    const ex = createExecutor({ host: hostWithSheets(["Aug", "Sep", "Summary"]), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await ex(call("list_sheets"));
     expect(res.content).toEqual({ names: ["Aug", "Sep", "Summary"] });
   });
 
   it("reports a single-sheet workbook", async () => {
     const stageNoop = async (w: unknown) => w;
-    const ex = createExecutor({ host: hostWithSheets(["Sheet1"]), stageWrite: stageNoop });
+    const ex = createExecutor({ host: hostWithSheets(["Sheet1"]), stageWrite: stageNoop, stageChart: stageNoop });
     const res = await ex(call("list_sheets"));
     expect(res.content).toEqual({ names: ["Sheet1"] });
   });

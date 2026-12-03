@@ -153,12 +153,25 @@ export interface PendingFormat {
   conditional?: ConditionalSpec;
 }
 
+/** A chart awaiting the user's yes/no. Never applied by the executor. */
+export type ChartKind = "column" | "bar" | "line" | "pie";
+
+/** A chart awaiting the user's yes/no. Never applied by the executor. */
+export interface PendingChart {
+  id: string;
+  address: string;
+  chartType: ChartKind;
+  title?: string;
+}
+
 export interface ExecutorDeps {
   host: Host;
   /** Shows the user a diff; returns what the model is told. */
   stageWrite: (write: PendingWrite) => void;
   /** Shows the user a formatting preview; the sheet is untouched until accepted. */
   stageFormat?: (format: PendingFormat) => void;
+  /** Shows the user a chart proposal. */
+  stageChart: (chart: PendingChart) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -381,7 +394,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat } = deps;
+  const { host, stageWrite, stageFormat, stageChart } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -674,6 +687,31 @@ export function createExecutor(deps: ExecutorDeps) {
           direction: dirRaw,
           message:
             "Shown to the user as a before/after diff awaiting their approval. The sheet is unchanged until they accept. Tell the user what you have proposed and why — do not claim it has been applied.",
+        });
+      }
+      case "propose_chart": {
+        const address = str(call.args, "address");
+        const chartType = str(call.args, "chartType");
+        const title = str(call.args, "title") ?? undefined;
+        const VALID = ["column", "bar", "line", "pie"];
+        if (!address) return fail(call, "propose_chart needs an `address` (the data range to chart).");
+        if (!chartType || !VALID.includes(chartType)) {
+          return fail(call, `propose_chart needs a \`chartType\` of ${VALID.map((v) => `"${v}"`).join(", ")}.`);
+        }
+        const chart: PendingChart = {
+          id: `c${++writeSeq}`,
+          address,
+          chartType: chartType as PendingChart["chartType"],
+          title,
+        };
+        stageChart(chart);
+        return ok(call, {
+          staged: true,
+          address,
+          chartType,
+          title,
+          message:
+            "Shown to the user as a chart proposal awaiting their approval. No chart exists until they accept. Tell the user what you have proposed — do not claim it has been inserted.",
         });
       }
 

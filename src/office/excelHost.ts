@@ -16,9 +16,11 @@
 
 import type {
   CellValue,
+  ChartKind,
   ConditionalSpec,
   FormulaReadResult,
   Host,
+  PendingChart,
   PendingFormat,
   PendingWrite,
   RawSheetContext,
@@ -64,6 +66,7 @@ interface SheetLike extends Loadable {
   getRange(address: string): RangeLike;
   getRangeByIndexes(row: number, col: number, rows: number, cols: number): RangeLike;
   tables: { load(p: string): void; items: Array<{ name: string; getRange(): RangeLike }> };
+  charts: { add(type: string, range: RangeLike): { title: { text: string } } };
 }
 
 interface ContextLike {
@@ -431,5 +434,27 @@ export async function revertFormat(applied: AppliedFormat): Promise<void> {
     if (prior.italic !== null) range.format.font.italic = prior.italic;
     if (prior.numberFormat !== null) range.format.numberFormat = prior.numberFormat;
     await ctx.sync();
+  });
+}
+
+/** Our generic chart kinds -> Office.js chart-type strings. */
+const CHART_TYPE_NAMES: Record<ChartKind, string> = {
+  column: "ColumnClustered",
+  bar: "BarClustered",
+  line: "Line",
+  pie: "Pie",
+};
+
+/**
+ * Insert a chart over a range, after the user accepted the proposal.
+ * Sheet-qualified addresses chart data on the named sheet, like reads do.
+ */
+export async function applyChart(chart: PendingChart): Promise<{ address: string }> {
+  return excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, chart.address);
+    const added = sheet.charts.add(CHART_TYPE_NAMES[chart.chartType], sheet.getRange(rangeAddress));
+    if (chart.title) added.title.text = chart.title;
+    await ctx.sync();
+    return { address: chart.address };
   });
 }

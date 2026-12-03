@@ -38,6 +38,7 @@ function makeExecutor() {
     host: fakeHost(),
     stageWrite: (w) => staged.push(w),
     stageFormat: (f) => staged.push(f),
+    stageChart: () => {},
   });
   return { execute, staged };
 }
