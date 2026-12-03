@@ -44,7 +44,11 @@ Baseline: 87/87 vitest tests passing.
 - 2026-11-26 Formatting parity (roadmap #6 / issue #4): propose_format tool
   stages static (fill/font/bold/italic/numberFormat) and conditional
   (positive/negative/blank/top10) formatting proposals, undo-safe
-  apply/revert in excelHost, 130/130 tests (branch auto/formatting).
+  apply/revert in excelHost, 130/130 tests (branch auto/formatting, merged
+  as PR #15).
+- 2026-11-28 Sort/filter parity (roadmap #7 / issue #6): staged sort_range tool
+  (header fixed, rows intact, numeric/text compare, blanks last, approval-flow
+  diff), 118/118 tests (branch auto/sort-range).
 - 2026-11-25 Multi-sheet support (roadmap #5 / issue #3): list_sheets tool,
   sheet-qualified ranges in read/formulas/aggregate/propose/create_table,
   105/105 tests (PR #14, branch auto/multi-sheet).
