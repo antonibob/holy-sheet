@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && node scripts/build.mjs",
     "serve": "node scripts/serve.mjs",
+    "bench": "esbuild bench/run.ts --bundle --platform=node --format=esm --outfile=dist/bench.mjs --log-level=warning && node dist/bench.mjs",
     "icons": "python3 scripts/gen-icons.py"
   },
   "dependencies": {
