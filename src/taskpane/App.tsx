@@ -40,6 +40,12 @@ const FALLBACK_MODEL = "anthropic/claude-3.5-sonnet";
 interface Config {
   apiKey: string;
   model: string;
+  /** Enable prompt caching if the provider supports it (e.g. OpenRouter). */
+  promptCache?: boolean;
+  /** Model to use for cheap tool-call turns when routing is enabled. */
+  toolModel?: string;
+  /** Enable routing to toolModel for short user messages. */
+  enableToolModelRouting?: boolean;
 }
 
 function loadConfig(): Config {
@@ -50,12 +56,21 @@ function loadConfig(): Config {
       return {
         apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
         model: typeof parsed.model === "string" && parsed.model ? parsed.model : FALLBACK_MODEL,
+        promptCache: typeof parsed.promptCache === "boolean" ? parsed.promptCache : false,
+        toolModel: typeof parsed.toolModel === "string" ? parsed.toolModel : undefined,
+        enableToolModelRouting: typeof parsed.enableToolModelRouting === "boolean" ? parsed.enableToolModelRouting : false,
       };
     }
   } catch {
     /* corrupt or unavailable storage is not worth failing the pane over */
   }
-  return { apiKey: "", model: FALLBACK_MODEL };
+  return {
+    apiKey: "",
+    model: FALLBACK_MODEL,
+    promptCache: false,
+    toolModel: undefined,
+    enableToolModelRouting: false 
+  };
 }
 
 function saveConfig(c: Config) {
@@ -544,7 +559,14 @@ export function App() {
 
       const outcome = await runAgent({
         messages: convo.current,
-        cfg: { apiKey: config.apiKey, model: config.model, signal: controller.signal },
+        cfg: {
+          apiKey: config.apiKey,
+          model: config.model,
+          signal: controller.signal,
+          promptCache: config.promptCache,
+          toolModel: config.toolModel,
+          enableToolModelRouting: config.enableToolModelRouting,
+        },
         execute,
         onEvent,
       });
@@ -562,7 +584,11 @@ export function App() {
   const stop = () => abort.current?.abort();
 
   const applySettings = () => {
-    const next = { apiKey: apiKeyDraft.trim(), model: modelDraft.trim() || FALLBACK_MODEL };
+    const next = {
+      ...config,
+      apiKey: apiKeyDraft.trim(),
+      model: modelDraft.trim() || FALLBACK_MODEL,
+    };
     setConfig(next);
     saveConfig(next);
     setSettingsOpen(false);
