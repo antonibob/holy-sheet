@@ -15,6 +15,7 @@ import {
   type ClientConfig,
 } from "../model/client.js";
 import { TOOLS, type ToolCall, type ToolResult } from "../model/tools.js";
+import { resolveStepConfig } from "../model/routing.js";
 
 export type AgentEvent =
   | { type: "text"; delta: string }
@@ -61,7 +62,10 @@ export async function runAgent(opts: AgentOptions): Promise<AgentOutcome> {
   let totalCost = 0;
 
   for (let step = 0; step < maxSteps; step++) {
-    const turn: ChatTurn = await stream(messages, TOOLS, cfg, (delta) =>
+    // Cost routing (roadmap #11): continuation steps after tool results can
+    // run on the user's cheaper toolModel, when opted in.
+    const stepCfg = resolveStepConfig(cfg, messages);
+    const turn: ChatTurn = await stream(messages, TOOLS, stepCfg, (delta) =>
       onEvent({ type: "text", delta }),
     );
 
