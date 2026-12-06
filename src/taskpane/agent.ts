@@ -15,7 +15,11 @@ import {
   type ClientConfig,
 } from "../model/client.js";
 import { TOOLS, type ToolCall, type ToolResult } from "../model/tools.js";
+<<<<<<< HEAD
 import { resolveStepConfig } from "../model/routing.js";
+=======
+import { REPAIR_HINT, toolCallProblem } from "./repair.js";
+>>>>>>> origin/main
 
 export type AgentEvent =
   | { type: "text"; delta: string }
@@ -42,6 +46,8 @@ export interface AgentOptions {
   onEvent: (e: AgentEvent) => void;
   /** Hard stop on runaway tool loops. */
   maxSteps?: number;
+  /** Bounded retries for malformed tool calls before the run fails (roadmap #10). */
+  maxRepairs?: number;
   stream?: StreamFn;
 }
 
@@ -53,13 +59,16 @@ export interface AgentOutcome {
 }
 
 const DEFAULT_MAX_STEPS = 8;
+const DEFAULT_MAX_REPAIRS = 2;
 
 export async function runAgent(opts: AgentOptions): Promise<AgentOutcome> {
   const { cfg, execute, onEvent } = opts;
   const stream = opts.stream ?? streamWithTools;
   const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
+  const maxRepairs = opts.maxRepairs ?? DEFAULT_MAX_REPAIRS;
   const messages = [...opts.messages];
   let totalCost = 0;
+  let repairsUsed = 0;
 
   for (let step = 0; step < maxSteps; step++) {
     // Cost routing (roadmap #11): continuation steps after tool results can
@@ -85,6 +94,33 @@ export async function runAgent(opts: AgentOptions): Promise<AgentOutcome> {
     messages.push({ role: "assistant", content: turn.content, toolCalls: turn.toolCalls });
 
     for (const call of turn.toolCalls) {
+      // Error recovery: check the call against the declared tool schemas
+      // BEFORE executing. A malformed call becomes a repair prompt back to
+      // the model (bounded by maxRepairs); executing garbage would only
+      // surface as a confusing runtime error later.
+      const problem = toolCallProblem(call);
+      if (problem) {
+        if (repairsUsed >= maxRepairs) {
+          const message = `The model repeatedly issued malformed tool calls (${problem}). Start a new chat and rephrase the request.`;
+          onEvent({ type: "error", message });
+          return { messages, ok: false, totalCost };
+        }
+        repairsUsed++;
+        onEvent({ type: "tool_start", call });
+        const result: ToolResult = {
+          toolCallId: call.id,
+          name: call.name,
+          content: { error: `${problem} ${REPAIR_HINT}` },
+          isError: true,
+        };
+        onEvent({ type: "tool_end", call, result });
+        messages.push({
+          role: "tool",
+          toolCallId: call.id,
+          content: JSON.stringify(result.content),
+        });
+        continue;
+      }
       onEvent({ type: "tool_start", call });
       const result = await runOne(call, execute);
       onEvent({ type: "tool_end", call, result });
@@ -103,17 +139,8 @@ export async function runAgent(opts: AgentOptions): Promise<AgentOutcome> {
   return { messages, ok: false, totalCost };
 }
 
-/** Run one call, converting a thrown error or bad arguments into a tool result. */
+/** Run one (already validated) call, converting a thrown error into a tool result. */
 async function runOne(call: ToolCall, execute: ToolExecutor): Promise<ToolResult> {
-  if (call.parseError) {
-    // Hand the problem back to the model; it can usually reissue the call.
-    return {
-      toolCallId: call.id,
-      name: call.name,
-      content: { error: call.parseError },
-      isError: true,
-    };
-  }
   try {
     return await execute(call);
   } catch (err) {

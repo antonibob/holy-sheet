@@ -101,7 +101,98 @@ describe("runAgent", () => {
       onEvent: () => {},
     });
     expect(executed).toBe(false);
-    expect(JSON.parse(seen[1]!.find((m) => m.role === "tool")!.content)).toEqual({ error: "not JSON" });
+    const content = JSON.parse(seen[1]!.find((m) => m.role === "tool")!.content);
+    expect(content.error).toContain("not JSON");
+    // The error doubles as a repair prompt: it tells the model to reissue.
+    expect(content.error).toMatch(/[Rr]eissue/);
+  });
+
+  it("repairs an unknown tool name with a prompt listing valid tools", async () => {
+    const bad: ToolCall = { id: "c1", name: "read_rangee", args: { address: "A1" } };
+    const good: ToolCall = { id: "c2", name: "get_sheet_context", args: {} };
+    const { fn, seen } = scripted([
+      { content: "", toolCalls: [bad], ok: true },
+      { content: "", toolCalls: [good], ok: true },
+      { content: "Done.", toolCalls: [], ok: true },
+    ]);
+    const executed: string[] = [];
+    const out = await runAgent({
+      messages: [{ role: "user", content: "x" }],
+      cfg,
+      execute: async (c) => {
+        executed.push(c.name);
+        return { toolCallId: c.id, name: c.name, content: { ok: true } };
+      },
+      stream: fn,
+      onEvent: () => {},
+    });
+    expect(out.ok).toBe(true);
+    expect(executed).toEqual(["get_sheet_context"]); // The bad call never ran.
+    const repair = JSON.parse(seen[1]!.find((m) => m.role === "tool")!.content);
+    expect(repair.error).toContain("Unknown tool");
+    expect(repair.error).toContain("get_sheet_context"); // Valid names are listed.
+  });
+
+  it("repairs missing required arguments after validation", async () => {
+    const bad: ToolCall = { id: "c1", name: "read_range", args: {} };
+    const { fn } = scripted([
+      { content: "", toolCalls: [bad], ok: true },
+      { content: "Fixed.", toolCalls: [], ok: true },
+    ]);
+    let executed = false;
+    const out = await runAgent({
+      messages: [{ role: "user", content: "x" }],
+      cfg,
+      execute: async () => {
+        executed = true;
+        return { toolCallId: "c1", name: "read_range", content: {} };
+      },
+      stream: fn,
+      onEvent: () => {},
+    });
+    expect(out.ok).toBe(true);
+    expect(executed).toBe(false); // First attempt was never run.
+  });
+
+  it("fails gracefully once repairs are exhausted", async () => {
+    const bad: ToolCall = { id: "c1", name: "nope", args: {} };
+    const fn: StreamFn = async () => ({ content: "", toolCalls: [bad], ok: true });
+    const errors: string[] = [];
+    const out = await runAgent({
+      messages: [{ role: "user", content: "x" }],
+      cfg,
+      execute: echoExecutor,
+      stream: fn,
+      maxRepairs: 1,
+      onEvent: (e) => {
+        if (e.type === "error") errors.push(e.message);
+      },
+    });
+    expect(out.ok).toBe(false);
+    expect(errors[0]).toMatch(/malformed tool calls/);
+  });
+
+  it("succeeds after a repair: malformed call, corrected call, then answer", async () => {
+    const bad: ToolCall = { id: "c1", name: "read_range", args: { address: 42 } };
+    const good: ToolCall = { id: "c2", name: "read_range", args: { address: "A1:B2" } };
+    const { fn } = scripted([
+      { content: "", toolCalls: [bad], ok: true },
+      { content: "", toolCalls: [good], ok: true },
+      { content: "Here you go.", toolCalls: [], ok: true },
+    ]);
+    const executed: string[] = [];
+    const out = await runAgent({
+      messages: [{ role: "user", content: "x" }],
+      cfg,
+      execute: async (c) => {
+        executed.push(c.id);
+        return { toolCallId: c.id, name: c.name, content: { ok: true } };
+      },
+      stream: fn,
+      onEvent: () => {},
+    });
+    expect(out.ok).toBe(true);
+    expect(executed).toEqual(["c2"]);
   });
 
   it("stops and reports when the model loops past maxSteps", async () => {
