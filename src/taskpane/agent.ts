@@ -15,11 +15,8 @@ import {
   type ClientConfig,
 } from "../model/client.js";
 import { TOOLS, type ToolCall, type ToolResult } from "../model/tools.js";
-<<<<<<< HEAD
 import { resolveStepConfig } from "../model/routing.js";
-=======
 import { REPAIR_HINT, toolCallProblem } from "./repair.js";
->>>>>>> origin/main
 
 export type AgentEvent =
   | { type: "text"; delta: string }
