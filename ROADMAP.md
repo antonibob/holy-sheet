@@ -41,6 +41,12 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-06 Landed PR #21 (roadmap #10 error recovery: schema-validated tool
+  calls with bounded repair prompts, maxRepairs=2) and PR #22 (roadmap #11
+  cost/latency: opt-in system-prompt caching + opt-in cheap-model routing for
+  tool-result continuation steps). Verified locally 166/166 and 173/173;
+  resolved the agent.ts merge conflict between the two branches; 173/173 on
+  main after merge.
 - 2026-11-26 Formatting parity (roadmap #6 / issue #4): propose_format tool
   stages static (fill/font/bold/italic/numberFormat) and conditional
   (positive/negative/blank/top10) formatting proposals, undo-safe
