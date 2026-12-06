@@ -19,6 +19,12 @@ export interface ClientConfig {
   baseUrl?: string;
   /** Aborts an in-flight request when the user hits Stop. */
   signal?: AbortSignal;
+  /** Enable prompt caching if the provider supports it (e.g. OpenRouter). */
+  promptCache?: boolean;
+  /** Cheaper model for mechanical tool-call iterations (see routing.ts). */
+  toolModel?: string;
+  /** Opt in to routing tool-call iterations to toolModel. */
+  enableToolModelRouting?: boolean;
 }
 
 export interface ChatMessage {
@@ -28,6 +34,8 @@ export interface ChatMessage {
   toolCalls?: ToolCall[];
   /** Present on tool-result turns; ties the result to its call. */
   toolCallId?: string;
+  /** Set by applyPromptCache: mark this turn's prefix as cacheable. */
+  cacheControl?: { type: "ephemeral" };
 }
 
 export interface ChatTurn {
@@ -43,7 +51,7 @@ export interface ChatTurn {
 /** Wire format sent to OpenRouter. Kept separate from our internal shape. */
 interface WireMessage {
   role: string;
-  content: string | null;
+  content: string | Array<{ type: "text"; text: string; cache_control?: { type: string } }> | null;
   tool_calls?: Array<{
     id: string;
     type: "function";
@@ -55,6 +63,14 @@ interface WireMessage {
 function toWire(m: ChatMessage): WireMessage {
   if (m.role === "tool") {
     return { role: "tool", content: m.content, tool_call_id: m.toolCallId };
+  }
+  if (m.role === "system" && m.cacheControl) {
+    // Anthropic-style content parts pass prompt-cache hints through OpenRouter
+    // verbatim; providers without caching ignore the extra field.
+    return {
+      role: "system",
+      content: [{ type: "text", text: m.content, cache_control: m.cacheControl }],
+    };
   }
   if (m.role === "assistant" && m.toolCalls?.length) {
     return {
@@ -79,6 +95,18 @@ function headers(cfg: ClientConfig): Record<string, string> {
     "HTTP-Referer": "https://github.com/antonibob/aireconciler",
     "X-Title": "AI Closer",
   };
+}
+
+/**
+ * Prompt caching (roadmap #11): mark the system prompt — the one long,
+ * byte-identical prefix every request re-sends — as cacheable. Later turns
+ * change per request, so caching them would never hit. Callers apply this
+ * only when cfg.promptCache is set.
+ */
+export function applyPromptCache(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) =>
+    m.role === "system" ? { ...m, cacheControl: { type: "ephemeral" as const } } : m,
+  );
 }
 
 /** OpenRouter reports spend differently across models; take whichever it sent. */
@@ -128,7 +156,7 @@ export async function chatWithTools(
     const res = await fetch(`${cfg.baseUrl ?? DEFAULT_BASE}/chat/completions`, {
       method: "POST",
       headers: headers(cfg),
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, messages: (cfg.promptCache ? applyPromptCache(messages) : messages).map(toWire) }),
       signal: cfg.signal,
     });
     if (!res.ok) {
@@ -256,7 +284,7 @@ export async function streamWithTools(
     const res = await fetch(`${cfg.baseUrl ?? DEFAULT_BASE}/chat/completions`, {
       method: "POST",
       headers: headers(cfg),
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, messages: (cfg.promptCache ? applyPromptCache(messages) : messages).map(toWire) }),
       signal: cfg.signal,
     });
     if (!res.ok) {
