@@ -1,0 +1,7 @@
+Rebrand user-visible strings from 'AI Closer' to 'Holy Sheet'
+
+Formerly aireconciler. Renames taskpane/chat titles, commands.html title,
+OpenRouter X-Title/HTTP-Referer headers, SYSTEM_PROMPT persona, console
+prefix, serve/setup scripts, and docs (README, ROADMAP, examples).
+Recon modules untouched. headers() exported from client.ts with a new
+branding test (174/174 green, baseline 173).

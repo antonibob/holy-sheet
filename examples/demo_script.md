@@ -1,4 +1,4 @@
-# AI Closer demo dataset — 20-row Talius-style CC statement
+# Holy Sheet demo dataset — 20-row Talius-style CC statement
 
 Import `demo_dataset.csv` into Excel (Data → From Text/CSV, or paste + convert to table).
 

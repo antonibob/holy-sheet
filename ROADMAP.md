@@ -1,6 +1,6 @@
 # Holy Sheet — Dev Roadmap (drives the autonomous dev loop)
 
-**Holy Sheet** (repo `antonibob/holy-sheet`, formerly aireconciler) is a
+**Holy Sheet** (repo `antonibob/holy-sheet`, formerly holy-sheet) is a
 general-purpose AI assistant in Excel: chat-first, does whatever Claude in
 Excel does — formulas, aggregation, formatting, sorting, charts, multi-sheet
 work. Domain-specific reconciliation is PARKED (code stays, no new work) until

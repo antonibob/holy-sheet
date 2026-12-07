@@ -1,8 +1,8 @@
-# AI Closer — Test Playbook
+# Holy Sheet — Test Playbook
 
 Verify the add-in works end-to-end. Each test has a **prompt**, **how to set it up**, and the **expected result**. Do them in order.
 
-> Setup: server running (`npm run serve`), Excel open, **AI Closer** taskpane loaded, API key set in ⚙ (model `deepseek/deepseek-v4-flash-0731`).
+> Setup: server running (`npm run serve`), Excel open, **Holy Sheet** taskpane loaded, API key set in ⚙ (model `deepseek/deepseek-v4-flash-0731`).
 
 ---
 
@@ -16,14 +16,14 @@ Verify the add-in works end-to-end. Each test has a **prompt**, **how to set it 
    ```
    *(just start a new line after the pasted table with that prompt)*
 
-3. **Expected:** a `📋 pasted table` badge appears on your message; AI Closer replies with a vendor-by-vendor sum and the total (~$54,200). It does **not** write to the sheet.
+3. **Expected:** a `📋 pasted table` badge appears on your message; Holy Sheet replies with a vendor-by-vendor sum and the total (~$54,200). It does **not** write to the sheet.
 
 ---
 
 ## Test 2 — Formula into a selected cell (writes directly)
 
 1. In an empty sheet, type a small data block: A1=10, A2=20, A3=30, A4=40.
-2. **Select cell A5.** In AI Closer type:
+2. **Select cell A5.** In Holy Sheet type:
 
    ```
    put =SUM(A1:A4) in the selected cell
@@ -47,7 +47,7 @@ Verify the add-in works end-to-end. Each test has a **prompt**, **how to set it 
    for each row, compute B*C into this column
    ```
 
-3. **Expected:** AI Closer writes `20, 80, 180` into **D1:D3** as live formulas (`=B1*C1`, etc.), reads back, and shows the verify line.
+3. **Expected:** Holy Sheet writes `20, 80, 180` into **D1:D3** as live formulas (`=B1*C1`, etc.), reads back, and shows the verify line.
 
 ---
 
@@ -101,7 +101,7 @@ Verify the add-in works end-to-end. Each test has a **prompt**, **how to set it 
 
 - **Reading actual `.xlsx` files from disk** — sandboxed; paste CSV or select a range instead.
 - **Multi-sheet model calls** (the agent tool-loop) — not built.
-- If a **write fails**, AI Closer reports the error rather than claiming success — that's by design.
+- If a **write fails**, Holy Sheet reports the error rather than claiming success — that's by design.
 
 ---
 
