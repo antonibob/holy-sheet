@@ -55,7 +55,7 @@ describe("resolveStepConfig (roadmap #11 model routing)", () => {
 describe("applyPromptCache (roadmap #11 prompt caching)", () => {
   it("marks only the system prompt as cacheable", () => {
     const msgs: ChatMessage[] = [
-      { role: "system", content: "You are AI Closer..." },
+      { role: "system", content: "You are Holy Sheet..." },
       { role: "user", content: "hi" },
       { role: "tool", content: "42", toolCallId: "t1" },
     ];
