@@ -41,6 +41,12 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-08 Branding rename complete (roadmap #1): remaining "AI Closer"/
+  "aireconciler" strings replaced with "Holy Sheet" (client.ts HTTP-Referer +
+  X-Title, SYSTEM_PROMPT persona now "general-purpose AI assistant", chat
+  title/settings copy, commands.html, CSS comments, routing test fixture) and
+  README rewritten from recon copilot to general assistant (recon marked
+  parked). Branch auto/branding-cleanup.
 - 2026-12-06 Landed PR #21 (roadmap #10 error recovery: schema-validated tool
   calls with bounded repair prompts, maxRepairs=2) and PR #22 (roadmap #11
   cost/latency: opt-in system-prompt caching + opt-in cheap-model routing for

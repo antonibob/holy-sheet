@@ -1,4 +1,4 @@
-/* AI Closer — taskpane shell. Matches App.css tokens so the pane
+/* Holy Sheet — taskpane shell. Matches App.css tokens so the pane
    never flashes a different ground before React mounts. */
 html,
 body {

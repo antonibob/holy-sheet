@@ -1,59 +1,40 @@
-# AI Closer — on-prem reconciliation copilot for Excel
+# Holy Sheet — a general-purpose AI assistant in Excel
 
-A spreadsheet copilot for accountants. It reads a credit-card statement export,
-runs a **deterministic reconciliation engine** (tie-outs, GST consistency,
-suspense, cross-foot checks), surfaces every mismatch as a **reviewable flag**,
-and optionally **drafts** journal coding using a small, cheap **BYO-key** model.
+Holy Sheet is a chat-first AI copilot that lives in an Excel task pane and does
+whatever a general assistant does in a spreadsheet: reads and explains data,
+writes live formulas (`=SUMIF(...)`, not pasted numbers), aggregates group-bys
+host-side, sorts and formats ranges, builds charts, and works across multiple
+sheets — always through **staged, undo-safe diffs** the user approves.
 
-The engine **never silently balances.** It flags, it parks ambiguity in Suspense,
-and it drafts — a human confirms before anything posts. That discipline is the
-product: it's the difference between a tool that hides errors and one that
-surfaces them.
+It is **BYO-key**: every request goes to the user's own OpenRouter account with
+the key they paste into settings. No proxy, no vendor, no shared subscription —
+your data rides your key.
 
 Built as an **Office JavaScript Add-in** (React + TypeScript), with the entire
 core extracted as pure, unit-tested modules that run without Office.
 
+> **Reconciliation is parked.** The repo began as a reconciliation copilot; the
+> deterministic recon engine (`src/engine/`, `reconcile_columns`,
+> `find_duplicates`) is kept and its tests stay green, but no new recon work is
+> done until general capabilities reach parity with Claude-in-Excel.
+
 ---
-
-## Why this exists
-
-Senior accountants spend their week in the same three loops: reconcile the bank,
-clean up the credit card, explain the variance. These are *deterministic* jobs
-wrapped in *judgment* calls — which vendor codes to what GL, is this refund the
-same charge, is this vendor's GST treatment actually stable.
-
-This project is the exact division of labor:
-
-| Concern | Owner | Example |
-|---|---|---|
-| Math, sums, tie-outs, minute precision | **Engine** (deterministic, tested) | per-card sum vs statement, `gross×5/105` |
-| Cross-cutting rules | **Engine** | 4-month GST consistency gate |
-| Don't guess | **Engine** | ambiguous row → Suspense `#9999-99` |
-| Judgment / drafts | **LLM** (BYO-key) | normalize an ambiguous vendor, suggest a GL code |
-| Never fabricate | **Both** | every model draft is re-validated by the engine |
-
-The LLM is a **narrow draft layer**, never an authority. You bring your own
-OpenRouter key and pick a cheap model — and because it's BYO-key, confidential
-ledger data never rides a shared subscription.
 
 ## Current status
 
-- ✅ **Engine** — full implementation, **12/12 unit tests green**, `tsc` clean
-- ✅ **Model layer** — OpenRouter `chat/completions` with JSON-mode GL-code drafts
-- ✅ **Taskpane** — React UI, runs live in a plain browser on a demo dataset
-- ✅ **Bundle** — esbuild produces `dist/` (js + css) for sideload
-- 🔶 **Office sideload packaging** — manifest present; serve over https + icons TODO
-
-### Verified
-
-```sh
-npm test        # 12 passing — engine against the Talius CC recon spec rules
-npm run typecheck  # 0 errors (strict)
-npm run build   # bundles dist/taskpane.{js,css}
-```
-
-The `src/office` adapters and manifest are scaffolded but not exercised in CI
-(no Office host on the runner). The engine they feed is fully tested.
+- ✅ **General tools** — read/inspect/formulas, `propose_write` (values + live
+  formulas), `aggregate_range` group-by, `sort_range`, `propose_format`
+  (static + conditional), `propose_chart`, `list_sheets` + sheet-qualified
+  ranges, staged table creation — all approval-flow, undo-safe
+- ✅ **Agent loop** — OpenRouter tool calling + streaming, schema-validated
+  tool calls with bounded repair on malformed calls, opt-in prompt caching and
+  cheap-model routing, follow-up suggestions derived host-side
+- ✅ **Chat UX** — persistent history, New Chat, tappable follow-ups, diff
+  approval cards
+- ✅ **Bench harness** — `npm run bench` scores general Excel tasks (accuracy +
+  wall time) against the real executor
+- ✅ **Tests** — 173/173 vitest, `tsc` clean
+- 🔶 **Office sideload packaging** — manifest present; serve over https + icons
 
 ## Quick start — run the live demo (no Office needed)
 
@@ -64,43 +45,31 @@ npx serve dist        # or: python -m http.server 8137 --directory dist
 # open http://localhost:8137/taskpane.html
 ```
 
-The taskpane renders on a realistic Talius-style card month:
-`0807 Cal`, `3474 Frank`, `9494 Greg`, `9583 Greg`, `7878 Frank`, `2169 Rares`.
-Watch the engine produce per-card tie-outs, a zero variance, a GST consistency
-note (Shaw, Adobe qualify; Anthropic/US and one-offs don't), a refund routed to
-Other credits, a skipped $0 placeholder, and one `DUBLIN` charge parked in
-Suspense — which you can then tell the model to draft.
+The taskpane loads a demo dataset and runs the full chat-assistant loop in a
+plain browser: ask it to sum a column with a formula, group by a category,
+sort, format negatives red, or chart a range — each proposal arrives as a diff
+you Apply or Reject.
 
 ## Architecture
 
 ```
 manifest.xml              Office Add-in manifest (sideload)
 src/
-  engine/                 pure TS, no deps, fully unit-tested
-    types.ts              cents-exact domain model
-    mapping.ts            last-4 → cardholder
-    gst.ts                4-month GST consistency gate
-    coding.ts             cross-foot (Check) math
-    recon_math.ts         O(n+m) amount matching with row provenance
-    parsing.ts            filthy-export amount parsing → integer cents
-    reconciler.ts         orchestrator: tie-outs, credit detect, suspense, variance
-    index.ts
+  engine/                 parked recon engine (pure TS, tested; kept green)
   model/
     client.ts             BYO-key OpenRouter client: tool calling + streaming
     tools.ts              tool schemas + system prompt handed to the model
-    openrouter.ts         JSON GL-code drafts
   office/
     executor.ts           runs a tool call; host-agnostic, unit-tested
     excelHost.ts          the only code that touches Excel (structural types)
   taskpane/
-    agent.ts              the tool-calling loop
+    agent.ts              the tool-calling loop (validation + repair, caching)
     App.tsx               React UI — streaming, tool cards, diff approval
     markdown.tsx          renders replies as React elements (no innerHTML)
-    reconcile.ts          two-column reconcile with true worksheet rows
-    demo.ts               realistic card month used by the demo
     index.{tsx,css} App.css
   commands/               manifest FunctionFile stub
-tests/                    87 tests
+tests/                    vitest suite (173 tests)
+bench/                    general Excel task benchmarks (npm run bench)
 scripts/
   build.mjs               esbuild bundle of taskpane + commands entries
 ```
@@ -108,22 +77,16 @@ scripts/
 ### How a turn works
 
 The add-in does not guess intent from keywords. The model is given the tools in
-`model/tools.ts` and picks; `taskpane/agent.ts` executes what it asked for, feeds
-the results back, and repeats until the model answers.
+`model/tools.ts` and picks; `taskpane/agent.ts` executes what it asked for,
+feeds the results back, and repeats until the model answers.
 
 Two invariants hold regardless of what the model says:
 
-- **It cannot do the arithmetic.** Reconciliation and duplicate detection run in
-  `engine/`, exposed as tools. The model reports returned numbers; it never
-  computes them.
-- **It cannot write to the sheet.** `propose_write` stages a diff. Nothing
-  reaches a cell until the user clicks Apply.
-
-The engine's rules encode Talius's real company conventions — most notably the
-**GST rule**: claim GST *only* for vendors whose treatment has been consistent
-for **≥ 4 consecutive months**; everything else (one-off restaurants, transport,
-flights, hotels, first-time and foreign/US vendors) gets none, regardless of
-conventional taxability.
+- **Heavy arithmetic runs host-side.** Aggregation sums in the executor; the
+  model reports returned numbers and never ships thousands of rows through the
+  conversation.
+- **It cannot write to the sheet directly.** `propose_write` stages a diff.
+  Nothing reaches a cell until the user clicks Apply.
 
 ## Install & run in Excel
 
@@ -149,7 +112,7 @@ Then in Excel:
 1. **File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs**
 2. Under "Categories/Trusted catalogs", check **Catalog URL** that points to the
    `manifests` folder, and enable **"Show in Menu"**
-3. Restart Excel → **Home → Add-ins → My Add-ins** → the **AI Closer** taskpane
+3. Restart Excel → **Home → Add-ins → My Add-ins** → the **Holy Sheet** taskpane
    is listed → click it.
 
 The add-in fetches `https://localhost:3000/taskpane.html` (trusted cert) and
@@ -173,9 +136,9 @@ npm run serve                        # reuses ~/.office-addin-dev-certs/
 
 ## Models & cost
 
-BYO key, pick a cheap model. Default is `deepseek/deepseek-v3-0724`; the
-prompt-token cost for a full card month is pennies. The draft layer is scoped
-to the handful of suspense/ambiguous rows, not the whole ledger.
+BYO key, pick a cheap model. Default is `deepseek/deepseek-v3-0724`; prompt
+caching and cheap-model routing for tool-result steps are opt-in and can cut
+cost further.
 
 ## Prior art
 
@@ -183,9 +146,6 @@ Two earlier sketches of the OpenRouter-in-Excel plumbing live in `references/`
 (kept as reference, not part of the build):
 - `references/OpenRouterExcel.bas` — VBA UDFs, `=OPENROUTER_CHAT(...)` via WinHTTP
 - `references/OpenRouterOfficeScript.ts` — Office Script, built-in `fetch`, free Nemotron
-
-This repo is the productized version: those proved the pipe; this adds the
-engine, the rules, and the shell.
 
 ## License
 
