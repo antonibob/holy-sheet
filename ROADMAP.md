@@ -41,6 +41,12 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-10 Rename branding landed: PR #24 merged (package/README/taskpane/
+  strings to "Holy Sheet", HTTP-Referer updated, branding test), 174/174.
+- 2026-12-10 Chat UX parity, increment 3: step-status helpers extracted to
+  src/taskpane/steps.ts (toolLabel, stepText running-ellipsis/error suffix,
+  stepClass) and unit-tested — streaming steps render live with status-aware
+  text; 181/181 (branch auto/step-status).
 - 2026-12-06 Landed PR #21 (roadmap #10 error recovery: schema-validated tool
   calls with bounded repair prompts, maxRepairs=2) and PR #22 (roadmap #11
   cost/latency: opt-in system-prompt caching + opt-in cheap-model routing for
@@ -77,3 +83,5 @@ Baseline: 87/87 vitest tests passing.
   Already at parity: undo-safe staged edits, describeColumns-guided picking,
   bounded reads with 5000-row ceiling.
 - 2026-11-23 Pivoted to general "Claude-in-Excel" assistant; recon parked.
+- 2026-12-10 Rename branding landed (PR #24 merged, 174/174)
+- 2026-12-10 Chat UX parity, increment 3: streaming steps landed (PR #26, 174/174)
