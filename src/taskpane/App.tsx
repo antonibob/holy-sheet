@@ -21,6 +21,7 @@ import {
 import { runAgent, trimHistory, type AgentEvent } from "./agent.js";
 import { restoreConversation, serializeConversation } from "./history.js";
 import { suggestFollowUps } from "./followups.js";
+import { toolLabel, stepText, stepClass } from "./steps.js";
 import { Markdown } from "./markdown.js";
 import {
   IconAlert,
@@ -111,24 +112,7 @@ type Entry =
       error?: string;
     };
 
-const TOOL_LABELS: Record<string, string> = {
-  get_sheet_context: "Inspecting the sheet",
-  read_range: "Reading",
-  read_formulas: "Reading formulas",
-  aggregate_range: "Summarising",
-  reconcile_columns: "Reconciling",
-  find_duplicates: "Checking for duplicates",
-  propose_write: "Preparing a change",
-  propose_format: "Preparing formatting",
-  propose_chart: "Preparing a chart",
-  create_table: "Creating a table",
-};
 
-function toolLabel(name: string, args: Record<string, unknown>): string {
-  const base = TOOL_LABELS[name] ?? name;
-  const addr = typeof args.address === "string" ? args.address : null;
-  return addr ? `${base} ${addr}` : base;
-}
 
 let idSeq = 0;
 const nextId = () => `e${++idSeq}`;
@@ -697,11 +681,11 @@ export function App() {
               );
             case "tool":
               return (
-                <div className={`tool-card ${e.status}`} key={e.id}>
+                <div className={stepClass(e.status)} key={e.id}>
                   <span className="tool-icon">
                     {e.status === "running" ? <IconSpinner /> : e.status === "done" ? <IconCheck /> : <IconAlert />}
                   </span>
-                  <span className="tool-label">{e.label}</span>
+                  <span className="tool-label">{stepText(e.label, e.status)}</span>
                   {e.detail && <span className="tool-detail">{e.detail}</span>}
                 </div>
               );
