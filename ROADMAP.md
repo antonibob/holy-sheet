@@ -77,3 +77,5 @@ Baseline: 87/87 vitest tests passing.
   Already at parity: undo-safe staged edits, describeColumns-guided picking,
   bounded reads with 5000-row ceiling.
 - 2026-11-23 Pivoted to general "Claude-in-Excel" assistant; recon parked.
+- 2026-12-10 Rename branding landed (PR #24 merged, 174/174)
+- 2026-12-10 Chat UX parity, increment 3: streaming steps landed (PR #26, 174/174)
