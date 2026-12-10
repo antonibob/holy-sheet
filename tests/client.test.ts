@@ -3,10 +3,19 @@ import {
   applyDelta,
   explainHttpError,
   finalizeCalls,
+  headers,
   parseToolCalls,
   selectToolCapable,
 } from "../src/model/client.js";
 import { parseGlResponse } from "../src/model/openrouter.js";
+
+describe("branding", () => {
+  it("labels OpenRouter requests with the Holy Sheet brand", () => {
+    const h = headers({ apiKey: "sk-test" } as never);
+    expect(h["X-Title"]).toBe("Holy Sheet");
+    expect(h["HTTP-Referer"]).toBe("https://github.com/antonibob/holy-sheet");
+  });
+});
 
 describe("parseToolCalls", () => {
   it("parses well-formed calls", () => {

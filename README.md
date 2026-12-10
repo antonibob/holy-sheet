@@ -1,4 +1,4 @@
-# AI Closer — on-prem reconciliation copilot for Excel
+# Holy Sheet — on-prem reconciliation copilot for Excel
 
 A spreadsheet copilot for accountants. It reads a credit-card statement export,
 runs a **deterministic reconciliation engine** (tie-outs, GST consistency,
@@ -149,7 +149,7 @@ Then in Excel:
 1. **File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs**
 2. Under "Categories/Trusted catalogs", check **Catalog URL** that points to the
    `manifests` folder, and enable **"Show in Menu"**
-3. Restart Excel → **Home → Add-ins → My Add-ins** → the **AI Closer** taskpane
+3. Restart Excel → **Home → Add-ins → My Add-ins** → the **Holy Sheet** taskpane
    is listed → click it.
 
 The add-in fetches `https://localhost:3000/taskpane.html` (trusted cert) and
