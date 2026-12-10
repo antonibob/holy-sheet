@@ -701,7 +701,7 @@ export function App() {
                   <span className="tool-icon">
                     {e.status === "running" ? <IconSpinner /> : e.status === "done" ? <IconCheck /> : <IconAlert />}
                   </span>
-                  <span className="tool-label">{e.label}</span>
+                  <span className="tool-label">{e.label}{e.status === 'running' ? '…' : ''}</span>
                   {e.detail && <span className="tool-detail">{e.detail}</span>}
                 </div>
               );
