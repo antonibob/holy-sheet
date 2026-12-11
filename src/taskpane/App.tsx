@@ -565,6 +565,39 @@ export function App() {
     [busy, config, push, patch, persistConvo],
   );
 
+  const handleRetry = useCallback(() => {
+    let lastUserIndex = -1;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i];
+      if (!entry) continue;
+      if (entry.kind === "user") {
+        lastUserIndex = i;
+        break;
+      }
+    }
+    if (lastUserIndex === -1) return;
+    const lastUserEntry = entries[lastUserIndex];
+    if (!lastUserEntry || lastUserEntry.kind !== "user") return;
+    const lastUserText = lastUserEntry.text;
+    let lastUserMessageIndex = -1;
+    for (let i = convo.current.length - 1; i >= 0; i--) {
+      const message = convo.current[i];
+      if (!message) continue;
+      if (message.role === "user") {
+        lastUserMessageIndex = i;
+        break;
+      }
+    }
+    if (lastUserMessageIndex === -1) return;
+    const lastUserMessage = convo.current[lastUserMessageIndex];
+    if (!lastUserMessage || lastUserMessage.role !== "user") return;
+    convo.current = convo.current.slice(0, lastUserMessageIndex);
+    setEntries(entries.slice(0, lastUserIndex));
+    setFollowUps([]);
+    persistConvo();
+    send(lastUserText);
+  }, [entries, convo, send, persistConvo]);
+
   const stop = () => abort.current?.abort();
 
   const applySettings = () => {
