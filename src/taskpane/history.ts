@@ -27,6 +27,35 @@ export function restorableTurns(messages: ChatMessage[]): ChatMessage[] {
   );
 }
 
+/**
+ * Drop the last exchange: everything from the final user message onward,
+ * including any assistant/tool/error turns that followed it. Used by the
+ * retry control — the removed user message is re-sent through the agent loop,
+ * so a failed or unsatisfying answer can be regenerated from the same prompt.
+ *
+ * Returns the trimmed transcript plus the user message to resend (null when
+ * there is no user turn to retry, in which case the transcript is unchanged).
+ */
+export function trimToLastUserExchange(messages: ChatMessage[]): {
+  trimmed: ChatMessage[];
+  lastUser: ChatMessage | null;
+} {
+  let lastUserIndex = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === "user") {
+      lastUserIndex = i;
+      break;
+    }
+  }
+  if (lastUserIndex === -1) return { trimmed: messages, lastUser: null };
+  const lastUser = messages[lastUserIndex];
+  if (!lastUser) return { trimmed: messages, lastUser: null };
+  return {
+    trimmed: messages.slice(0, lastUserIndex),
+    lastUser: { role: "user" as const, content: lastUser.content },
+  };
+}
+
 /** Serialise a transcript for storage. Returns compact JSON or null when empty. */
 export function serializeConversation(messages: ChatMessage[]): string | null {
   const turns = restorableTurns(messages);
