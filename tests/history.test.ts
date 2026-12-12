@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../src/model/client.js";
 import {
   restorableTurns,
+  trimToLastUserExchange,
   restoreConversation,
   serializeConversation,
 } from "../src/taskpane/history.js";
@@ -67,5 +68,51 @@ describe("serializeConversation / restoreConversation", () => {
 
   it("returns null for an empty restored array", () => {
     expect(restoreConversation("[]")).toBeNull();
+  });
+});
+
+describe("trimToLastUserExchange", () => {
+  it("drops the last exchange, keeping everything before the final user turn", () => {
+    const messages: ChatMessage[] = [
+      user("first"),
+      assistant("ok"),
+      user("second"),
+      assistant("bad answer"),
+    ];
+    const { trimmed, lastUser } = trimToLastUserExchange(messages);
+    expect(trimmed).toEqual([user("first"), assistant("ok")]);
+    expect(lastUser).toEqual(user("second"));
+  });
+
+  it("strips tool plumbing that followed the last user turn", () => {
+    const messages: ChatMessage[] = [
+      user("sum A1:B2"),
+      { role: "assistant", content: "", toolCalls: [{ id: "t1", name: "read_range", args: {} }] },
+      { role: "tool", toolCallId: "t1", content: "{}" },
+      assistant("total is 5"),
+    ];
+    const { trimmed, lastUser } = trimToLastUserExchange(messages);
+    expect(trimmed).toEqual([]);
+    expect(lastUser).toEqual(user("sum A1:B2"));
+  });
+
+  it("returns null lastUser and leaves the transcript unchanged when there is no user turn", () => {
+    const messages: ChatMessage[] = [assistant("hello"), { role: "system", content: "sys" }];
+    const { trimmed, lastUser } = trimToLastUserExchange(messages);
+    expect(trimmed).toEqual(messages);
+    expect(lastUser).toBeNull();
+  });
+
+  it("handles an empty transcript", () => {
+    const { trimmed, lastUser } = trimToLastUserExchange([]);
+    expect(trimmed).toEqual([]);
+    expect(lastUser).toBeNull();
+  });
+
+  it("returns a copy of the user message, not a reference into the transcript", () => {
+    const messages: ChatMessage[] = [user("retry me"), assistant("no")];
+    const { lastUser } = trimToLastUserExchange(messages);
+    expect(lastUser).toEqual(user("retry me"));
+    expect(lastUser).not.toBe(messages[0]);
   });
 });

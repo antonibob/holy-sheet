@@ -19,7 +19,7 @@ import {
   type AppliedWrite,
 } from "../office/excelHost.js";
 import { runAgent, trimHistory, type AgentEvent } from "./agent.js";
-import { restoreConversation, serializeConversation } from "./history.js";
+import { restoreConversation, serializeConversation, trimToLastUserExchange } from "./history.js";
 import { suggestFollowUps } from "./followups.js";
 import { toolLabel, stepText, stepClass } from "./steps.js";
 import { Markdown } from "./markdown.js";
@@ -565,6 +565,29 @@ export function App() {
     [busy, config, push, patch, persistConvo],
   );
 
+  const handleRetry = useCallback(() => {
+    let lastUserIndex = -1;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i]?.kind === "user") {
+        lastUserIndex = i;
+        break;
+      }
+    }
+    if (lastUserIndex === -1) return;
+    const lastUserEntry = entries[lastUserIndex];
+    if (!lastUserEntry || lastUserEntry.kind !== "user") return;
+    const lastUserText = lastUserEntry.text;
+    const { trimmed, lastUser } = trimToLastUserExchange(convo.current);
+    if (!lastUser) return;
+    convo.current = trimmed;
+    setEntries(entries.slice(0, lastUserIndex));
+    setFollowUps([]);
+    persistConvo();
+    send(lastUserText);
+  }, [entries, convo, send, persistConvo]);
+
+  const hasRetryable = !busy && entries.some((e) => e.kind === "user");
+
   const stop = () => abort.current?.abort();
 
   const applySettings = () => {
@@ -723,6 +746,14 @@ export function App() {
           }
         })}
       </div>
+
+      {hasRetryable && (
+        <div className="followups">
+          <button className="followup" onClick={handleRetry} title="Remove the last exchange and resend it" aria-label="Retry last message">
+            Retry last message
+          </button>
+        </div>
+      )}
 
       {followUps.length > 0 && (
         <div className="followups">
