@@ -41,6 +41,7 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-12 Chart data parity (roadmap #8 / issue #5): verified propose_chart fully landed on main — tool schema (column/bar/line/pie + optional title), executor staging case, excelHost applyChart, tests/charts.test.ts; 186/186. Stale chart branches (auto/charts*, rebase-charts) deleted; PR #29 (chat retry) merged, 181/181 verified locally before merge.
 - 2026-12-10 Rename branding landed: PR #24 merged (package/README/taskpane/
   strings to "Holy Sheet", HTTP-Referer updated, branding test), 174/174.
 - 2026-12-10 Chat UX parity, increment 3: step-status helpers extracted to
