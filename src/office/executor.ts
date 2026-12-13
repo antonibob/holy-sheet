@@ -67,9 +67,9 @@ export interface Host {
   readRange(address: string, maxRows: number): Promise<ReadResult>;
   readFormulas(address: string, maxRows: number): Promise<FormulaReadResult>;
   createTable(address: string, hasHeaders: boolean): Promise<{ address: string }>;
-  addWorksheet(name: string): Promise<void>;
-  renameWorksheet(oldName: string, newName: string): Promise<void>;
-  deleteWorksheet(name: string): Promise<void>;
+  addWorksheet?(name: string): Promise<void>;
+  renameWorksheet?(oldName: string, newName: string): Promise<void>;
+  deleteWorksheet?(name: string): Promise<void>;
 }
 
 /** A change awaiting the user's yes/no. Never applied by the executor. */
@@ -189,9 +189,9 @@ export interface ExecutorDeps {
   /** Shows the user a chart proposal. */
   stageChart: (chart: PendingChart) => void;
   /** Shows the user a sheet rename proposal. */
-  stageSheetRename: (rename: PendingSheetRename) => void;
+  stageSheetRename?: (rename: PendingSheetRename) => void;
   /** Shows the user a sheet delete proposal. */
-  stageSheetDelete: (del: PendingSheetDelete) => void;
+  stageSheetDelete?: (del: PendingSheetDelete) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -414,7 +414,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -791,6 +791,7 @@ export function createExecutor(deps: ExecutorDeps) {
         if (!action) return fail(call, "manage_sheets needs an `action` (create|rename|delete).");
         if (!name) return fail(call, "manage_sheets needs a `name`.");
         if (action === "create") {
+          if (!host.addWorksheet) return fail(call, "This host does not support creating sheets.");
           await host.addWorksheet(name);
           return ok(call, { created: true, name });
         }
@@ -803,7 +804,7 @@ export function createExecutor(deps: ExecutorDeps) {
             newName: newName,
             note,
           };
-          stageSheetRename(pending);
+          stageSheetRename?.(pending);
           return ok(call, {
             staged: true,
             action: "rename",
@@ -825,7 +826,7 @@ export function createExecutor(deps: ExecutorDeps) {
             name: name,
             note,
           };
-          stageSheetDelete(pending);
+          stageSheetDelete?.(pending);
           return ok(call, {
             staged: true,
             action: "delete",

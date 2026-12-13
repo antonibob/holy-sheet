@@ -6,7 +6,7 @@ import {
 } from "../model/client.js";
 import { SYSTEM_PROMPT } from "../model/tools.js";
 import type { ToolCall, ToolResult } from "../model/tools.js";
-import { createExecutor, type PendingChart, type PendingFormat, type PendingWrite } from "../office/executor.js";
+import { createExecutor, type PendingChart, type PendingFormat, type PendingSheetDelete, type PendingSheetRename, type PendingWrite } from "../office/executor.js";
 import {
   applyChart,
   applyFormat,
@@ -108,6 +108,20 @@ type Entry =
       kind: "chart";
       id: string;
       chart: PendingChart;
+      status: "pending" | "applied" | "rejected";
+      error?: string;
+    }
+  | {
+      kind: "sheet-rename";
+      id: string;
+      rename: PendingSheetRename;
+      status: "pending" | "applied" | "rejected";
+      error?: string;
+    }
+  | {
+      kind: "sheet-delete";
+      id: string;
+      del: PendingSheetDelete;
       status: "pending" | "applied" | "rejected";
       error?: string;
     };
@@ -256,6 +270,31 @@ function ChartCard({ entry, onAccept, onReject }: {
     </div>
   );
 }
+function SheetActionCard({ note, status, error, acceptLabel, onAccept, onReject }: {
+  note: string;
+  status: "pending" | "applied" | "rejected";
+  error?: string;
+  acceptLabel: string;
+  onAccept: () => void;
+  onReject: () => void;
+}) {
+  return (
+    <div className={`write-card ${status}`}>
+      <div className="write-head">
+        <span className="write-note">{note}</span>
+      </div>
+      {error && <div className="write-error">{error}</div>}
+      {status === "pending" && (
+        <div className="write-actions">
+          <button className="btn primary" onClick={onAccept}>{acceptLabel}</button>
+          <button className="btn ghost" onClick={onReject}>Discard</button>
+        </div>
+      )}
+      {status === "applied" && <div className="write-state">Done</div>}
+      {status === "rejected" && <div className="write-state">Discarded — sheet unchanged</div>}
+    </div>
+  );
+}
 export function App() {
   const [config, setConfig] = useState<Config>(loadConfig);
   const [apiKeyDraft, setApiKeyDraft] = useState(config.apiKey);
@@ -390,6 +429,38 @@ export function App() {
       } catch (err) {
         patch(id, (e) =>
           e.kind === "chart"
+            ? { ...e, error: err instanceof Error ? err.message : String(err) }
+            : e,
+        );
+      }
+    },
+    [patch],
+  );
+
+  const acceptSheetRename = useCallback(
+    async (id: string, rename: PendingSheetRename) => {
+      try {
+        await excelHost.renameWorksheet!(rename.oldName, rename.newName);
+        patch(id, (e) => (e.kind === "sheet-rename" ? { ...e, status: "applied" } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "sheet-rename"
+            ? { ...e, error: err instanceof Error ? err.message : String(err) }
+            : e,
+        );
+      }
+    },
+    [patch],
+  );
+
+  const acceptSheetDelete = useCallback(
+    async (id: string, del: PendingSheetDelete) => {
+      try {
+        await excelHost.deleteWorksheet!(del.name);
+        patch(id, (e) => (e.kind === "sheet-delete" ? { ...e, status: "applied" } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "sheet-delete"
             ? { ...e, error: err instanceof Error ? err.message : String(err) }
             : e,
         );
@@ -537,6 +608,8 @@ export function App() {
         stageWrite: (write) => push({ kind: "write", id: nextId(), write, status: "pending" }),
         stageFormat: (format) => push({ kind: "format", id: nextId(), format, status: "pending" }),
         stageChart: (chart) => push({ kind: "chart", id: nextId(), chart, status: "pending" }),
+        stageSheetRename: (rename) => push({ kind: "sheet-rename", id: nextId(), rename, status: "pending" }),
+        stageSheetDelete: (del) => push({ kind: "sheet-delete", id: nextId(), del, status: "pending" }),
       });
 
       convo.current = trimHistory([...convo.current, { role: "user", content: prompt }]);
@@ -739,6 +812,30 @@ export function App() {
                   entry={e}
                   onAccept={() => void acceptChart(e.id, e.chart)}
                   onReject={() => patch(e.id, (x) => (x.kind === "chart" ? { ...x, status: "rejected" } : x))}
+                />
+              );
+            case "sheet-rename":
+              return (
+                <SheetActionCard
+                  key={e.id}
+                  note={e.rename.note}
+                  status={e.status}
+                  error={e.error}
+                  acceptLabel="Rename sheet"
+                  onAccept={() => void acceptSheetRename(e.id, e.rename)}
+                  onReject={() => patch(e.id, (x) => (x.kind === "sheet-rename" ? { ...x, status: "rejected" } : x))}
+                />
+              );
+            case "sheet-delete":
+              return (
+                <SheetActionCard
+                  key={e.id}
+                  note={e.del.note}
+                  status={e.status}
+                  error={e.error}
+                  acceptLabel="Delete sheet"
+                  onAccept={() => void acceptSheetDelete(e.id, e.del)}
+                  onReject={() => patch(e.id, (x) => (x.kind === "sheet-delete" ? { ...x, status: "rejected" } : x))}
                 />
               );
             case "error":
