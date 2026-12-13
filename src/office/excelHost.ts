@@ -290,6 +290,39 @@ export const excelHost: Host = {
       await ctx.sync();
       return sheets.items.map((s) => s.name);
     });
+  },
+  async addWorksheet(name: string): Promise<void> {
+    return excelOrThrow().run(async (ctx) => {
+      const sheet = (ctx.workbook.worksheets as any).add(name);
+      await ctx.sync();
+    });
+  },
+  async renameWorksheet(oldName: string, newName: string): Promise<void> {
+    return excelOrThrow().run(async (ctx) => {
+      const sheet = ctx.workbook.worksheets.getItem(oldName);
+      // @ts-ignore: isNullObject may not exist on SheetLike but runtime object has it
+      if ((sheet as any).isNullObject) {
+        throw new Error(`Worksheet "${oldName}" not found`);
+      }
+      // @ts-ignore: name property exists
+      sheet.name = newName;
+      await ctx.sync();
+    });
+  },
+  async deleteWorksheet(name: string): Promise<void> {
+    return excelOrThrow().run(async (ctx) => {
+      const sheets = ctx.workbook.worksheets;
+      sheets.load("items/name");
+      await ctx.sync();
+      const sheet = sheets.getItem(name);
+      // @ts-ignore: isNullObject may not exist
+      if ((sheet as any).isNullObject) {
+        throw new Error(`Worksheet "${name}" not found`);
+      }
+      // @ts-ignore: delete method exists
+      (sheet as any).delete();
+      await ctx.sync();
+    });
   }
 };
 
