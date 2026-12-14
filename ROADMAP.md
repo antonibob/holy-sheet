@@ -41,6 +41,7 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-14 Bench in CI (roadmap #9 completion: "run in every PR"): PR #32 merged — `npm run bench` added to ci.yml test job (offline mock provider, verified no network/API deps); PR #31 (manage_sheets: create/rename/delete sheets, staged rename/delete with approval flow + delete-last-sheet guard) verified 194/194 and merged. Local verification: 194/194 vitest, bench 6/6 accuracy.
 - 2026-12-12 Chart data parity (roadmap #8 / issue #5): verified propose_chart fully landed on main — tool schema (column/bar/line/pie + optional title), executor staging case, excelHost applyChart, tests/charts.test.ts; 186/186. Stale chart branches (auto/charts*, rebase-charts) deleted; PR #29 (chat retry) merged, 181/181 verified locally before merge.
 - 2026-12-10 Rename branding landed: PR #24 merged (package/README/taskpane/
   strings to "Holy Sheet", HTTP-Referer updated, branding test), 174/174.
