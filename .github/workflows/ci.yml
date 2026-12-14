@@ -17,4 +17,5 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run bench # Roadmap item 9: benchmark harness on every PR (local mock provider, no network/API key needed)
       - run: npm run build
