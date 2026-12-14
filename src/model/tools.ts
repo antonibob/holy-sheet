@@ -325,6 +325,33 @@ export const TOOLS: ToolSchema[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "manage_sheets",
+      description: "Manage worksheets: create a new empty sheet, rename an existing sheet, or delete a sheet. Create is immediate; rename and delete are staged proposals the user must approve.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: ["create", "rename", "delete"],
+            description: "What to do with the sheet.",
+          },
+          name: {
+            type: "string",
+            description: "The sheet name to act upon. For create, this is the new sheet name.",
+          },
+          newName: {
+            type: "string",
+            description: "For rename, the new sheet name.",
+          },
+        },
+        required: ["action", "name"],
+        additionalProperties: false,
+      },
+    },
+  }
 ];
 
 export const TOOL_NAMES = TOOLS.map((t) => t.function.name);

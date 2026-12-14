@@ -67,6 +67,9 @@ export interface Host {
   readRange(address: string, maxRows: number): Promise<ReadResult>;
   readFormulas(address: string, maxRows: number): Promise<FormulaReadResult>;
   createTable(address: string, hasHeaders: boolean): Promise<{ address: string }>;
+  addWorksheet?(name: string): Promise<void>;
+  renameWorksheet?(oldName: string, newName: string): Promise<void>;
+  deleteWorksheet?(name: string): Promise<void>;
 }
 
 /** A change awaiting the user's yes/no. Never applied by the executor. */
@@ -164,6 +167,19 @@ export interface PendingChart {
   title?: string;
 }
 
+export interface PendingSheetRename {
+  id: string;
+  oldName: string;
+  newName: string;
+  note: string;
+}
+
+export interface PendingSheetDelete {
+  id: string;
+  name: string;
+  note: string;
+}
+
 export interface ExecutorDeps {
   host: Host;
   /** Shows the user a diff; returns what the model is told. */
@@ -172,6 +188,10 @@ export interface ExecutorDeps {
   stageFormat?: (format: PendingFormat) => void;
   /** Shows the user a chart proposal. */
   stageChart: (chart: PendingChart) => void;
+  /** Shows the user a sheet rename proposal. */
+  stageSheetRename?: (rename: PendingSheetRename) => void;
+  /** Shows the user a sheet delete proposal. */
+  stageSheetDelete?: (del: PendingSheetDelete) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -394,7 +414,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -762,6 +782,61 @@ export function createExecutor(deps: ExecutorDeps) {
           message:
             "Shown to the user as a formatting preview awaiting their approval. The sheet is unchanged until they accept. Say you have proposed the formatting — do not claim it is applied.",
         });
+      }
+
+      case "manage_sheets": {
+        const action = str(call.args, "action");
+        const name = str(call.args, "name");
+        const newName = str(call.args, "newName");
+        if (!action) return fail(call, "manage_sheets needs an `action` (create|rename|delete).");
+        if (!name) return fail(call, "manage_sheets needs a `name`.");
+        if (action === "create") {
+          if (!host.addWorksheet) return fail(call, "This host does not support creating sheets.");
+          await host.addWorksheet(name);
+          return ok(call, { created: true, name });
+        }
+        if (action === "rename") {
+          if (!newName) return fail(call, "manage_sheets rename needs a `newName`.");
+          const note = `Rename sheet "${name}" to "${newName}"`;
+          const pending: PendingSheetRename = {
+            id: `sr${++writeSeq}`,
+            oldName: name,
+            newName: newName,
+            note,
+          };
+          stageSheetRename?.(pending);
+          return ok(call, {
+            staged: true,
+            action: "rename",
+            oldName: name,
+            newName: newName,
+            note,
+            message:
+              "Shown to the user as a rename proposal awaiting their approval. The sheet is unchanged until they accept. Tell the user what you have proposed and why — do not claim it has been applied.",
+          });
+        }
+        if (action === "delete") {
+          const names = await host.getSheetNames();
+          if (names.length <= 1) {
+            return fail(call, "Cannot delete the last remaining sheet.");
+          }
+          const note = `Delete sheet "${name}"`;
+          const pending: PendingSheetDelete = {
+            id: `sd${++writeSeq}`,
+            name: name,
+            note,
+          };
+          stageSheetDelete?.(pending);
+          return ok(call, {
+            staged: true,
+            action: "delete",
+            name: name,
+            note,
+            message:
+              "Shown to the user as a delete proposal awaiting their approval. The sheet is unchanged until they accept. Tell the user what you have proposed and why — do not claim it has been applied.",
+          });
+        }
+        return fail(call, `Unknown action "${action}" for manage_sheets.`);
       }
 
       default:
