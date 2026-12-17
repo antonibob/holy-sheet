@@ -1071,3 +1071,35 @@ body {
 .format-chip.conditional {
   border-style: dashed;
 }
+
+/* Edit-a-past-message control: edit in place, rerun the turn from there. */
+.bubble.user { position: relative; }
+.edit-btn {
+  position: absolute;
+  right: 8px;
+  bottom: -14px;
+  border: none;
+  background: none;
+  color: var(--ink-faint, #8a7f74);
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  padding: 2px 6px;
+}
+.bubble.user:hover .edit-btn, .edit-btn:focus-visible { opacity: 1; }
+.bubble.user.editing { opacity: 1; }
+.edit-box {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+  border: 1px solid rgba(138, 128, 115, 0.4);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  background: #fff;
+  color: #1f1713;
+  box-sizing: border-box;
+}
+.edit-box:focus { outline: 2px solid rgba(111, 78, 55, 0.35); border-color: transparent; }
+.edit-actions { display: flex; gap: 8px; margin-top: 6px; justify-content: flex-end; }

@@ -56,6 +56,28 @@ export function trimToLastUserExchange(messages: ChatMessage[]): {
   };
 }
 
+/**
+ * Drop everything from the user turn numbered `occurrence` (0-based, counting
+ * user messages from the start) onward, including any assistant/tool/error
+ * turns that followed it. Used by the edit control — the transcript rewinds to
+ * just before that prompt so the edited text can be re-sent through the agent
+ * loop as if it were typed fresh.
+ *
+ * Returns the trimmed transcript, or null when the occurrence is out of range
+ * (in which case the transcript is unchanged).
+ */
+export function truncateToUserTurn(messages: ChatMessage[], occurrence: number): ChatMessage[] | null {
+  if (!Number.isInteger(occurrence) || occurrence < 0) return null;
+  let seen = -1;
+  for (let i = 0; i < messages.length; i++) {
+    if (messages[i]?.role === "user") {
+      seen++;
+      if (seen === occurrence) return messages.slice(0, i);
+    }
+  }
+  return null;
+}
+
 /** Serialise a transcript for storage. Returns compact JSON or null when empty. */
 export function serializeConversation(messages: ChatMessage[]): string | null {
   const turns = restorableTurns(messages);

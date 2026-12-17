@@ -19,7 +19,7 @@ import {
   type AppliedWrite,
 } from "../office/excelHost.js";
 import { runAgent, trimHistory, type AgentEvent } from "./agent.js";
-import { restoreConversation, serializeConversation, trimToLastUserExchange } from "./history.js";
+import { restoreConversation, serializeConversation, trimToLastUserExchange, truncateToUserTurn } from "./history.js";
 import { suggestFollowUps } from "./followups.js";
 import { toolLabel, stepText, stepClass } from "./steps.js";
 import { Markdown } from "./markdown.js";
@@ -309,6 +309,7 @@ export function App() {
   const [spend, setSpend] = useState(0);
   /** Tappable next questions, derived from the last run's tool results. */
   const [followUps, setFollowUps] = useState<string[]>([]);
+  const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null);
 
   // The model-facing transcript, kept separately from what we render.
   // Restored across pane reloads so the conversation survives reopening the
@@ -661,6 +662,28 @@ export function App() {
 
   const hasRetryable = !busy && entries.some((e) => e.kind === "user");
 
+  const handleEditSave = useCallback(
+    (entryId: string, text: string) => {
+      setEditing(null);
+      const trimmedText = text.trim();
+      if (!trimmedText || busy) return;
+      const entryIndex = entries.findIndex((e) => e.id === entryId);
+      if (entryIndex === -1 || entries[entryIndex]?.kind !== "user") return;
+      let occurrence = 0;
+      for (let i = 0; i < entryIndex; i++) {
+        if (entries[i]?.kind === "user") occurrence++;
+      }
+      const trimmedConvo = truncateToUserTurn(convo.current, occurrence);
+      if (!trimmedConvo) return;
+      convo.current = trimmedConvo;
+      setEntries(entries.slice(0, entryIndex));
+      setFollowUps([]);
+      persistConvo();
+      send(trimmedText);
+    },
+    [busy, entries, convo, send, persistConvo],
+  );
+
   const stop = () => abort.current?.abort();
 
   const applySettings = () => {
@@ -765,7 +788,42 @@ export function App() {
         {entries.map((e) => {
           switch (e.kind) {
             case "user":
-              return <div className="bubble user" key={e.id}><div className="bubble-text">{e.text}</div></div>;
+              return editing?.id === e.id ? (
+                <div className="bubble user editing" key={e.id}>
+                  <textarea
+                    className="edit-box"
+                    value={editing.draft}
+                    autoFocus
+                    onChange={(ev) => setEditing({ id: e.id, draft: ev.target.value })}
+                    onKeyDown={(ev) => {
+                      if (ev.key === "Enter" && !ev.shiftKey) {
+                        ev.preventDefault();
+                        handleEditSave(e.id, editing.draft);
+                      } else if (ev.key === "Escape") {
+                        setEditing(null);
+                      }
+                    }}
+                  />
+                  <div className="edit-actions">
+                    <button className="btn primary" onClick={() => handleEditSave(e.id, editing.draft)}>Save &amp; rerun</button>
+                    <button className="btn" onClick={() => setEditing(null)}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="bubble user" key={e.id}>
+                  <div className="bubble-text">{e.text}</div>
+                  {!busy && (
+                    <button
+                      className="edit-btn"
+                      onClick={() => setEditing({ id: e.id, draft: e.text })}
+                      title="Edit this message and rerun from here"
+                      aria-label="Edit message"
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
+              );
             case "assistant":
               return (
                 <div className="bubble assistant" key={e.id}>

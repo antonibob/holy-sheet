@@ -5,6 +5,7 @@ import {
   trimToLastUserExchange,
   restoreConversation,
   serializeConversation,
+  truncateToUserTurn,
 } from "../src/taskpane/history.js";
 
 const user = (content: string): ChatMessage => ({ role: "user", content });
@@ -114,5 +115,44 @@ describe("trimToLastUserExchange", () => {
     const { lastUser } = trimToLastUserExchange(messages);
     expect(lastUser).toEqual(user("retry me"));
     expect(lastUser).not.toBe(messages[0]);
+  });
+});
+
+describe("truncateToUserTurn", () => {
+  it("drops everything from the nth user turn onward", () => {
+    const messages: ChatMessage[] = [
+      user("first"),
+      assistant("answer one"),
+      user("second"),
+      assistant("answer two"),
+    ];
+    expect(truncateToUserTurn(messages, 0)).toEqual([]);
+    expect(truncateToUserTurn(messages, 1)).toEqual([user("first"), assistant("answer one")]);
+  });
+
+  it("strips tool plumbing that followed the edited turn", () => {
+    const messages: ChatMessage[] = [
+      user("keep me"),
+      assistant("kept"),
+      user("edit me"),
+      { role: "assistant", content: "", toolCalls: [{ id: "t2", name: "read_range", args: {} }] },
+      { role: "tool", toolCallId: "t2", content: "{}" },
+      assistant("stale answer"),
+    ];
+    expect(truncateToUserTurn(messages, 1)).toEqual([user("keep me"), assistant("kept")]);
+  });
+
+  it("returns null for out-of-range or invalid occurrences", () => {
+    const messages: ChatMessage[] = [user("only"), assistant("hi")];
+    expect(truncateToUserTurn(messages, 1)).toBeNull();
+    expect(truncateToUserTurn(messages, -1)).toBeNull();
+    expect(truncateToUserTurn(messages, 1.5)).toBeNull();
+    expect(truncateToUserTurn([], 0)).toBeNull();
+  });
+
+  it("does not mutate the input transcript", () => {
+    const messages: ChatMessage[] = [user("a"), assistant("b"), user("c")];
+    truncateToUserTurn(messages, 1);
+    expect(messages).toHaveLength(3);
   });
 });
