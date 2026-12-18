@@ -41,6 +41,12 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-18 Cell notes (general parity beyond the 11-item list): read_notes +
+  staged propose_note (single cell, undo-safe apply/revert, approval-flow card),
+  14 new tests. PR #34 (branch auto/cell-notes), 212/212. Also merged last
+  cycle's PR #33 (chat edit-and-rerun) at the start of this run; all 11 roadmap
+  items now complete — markdown rendering and stop-generation were found
+  already present (no new increment needed for them).
 - 2026-12-17 Chat UX parity, increment 4: edit a past user message and rerun the
   conversation from that point (truncateToUserTurn helper + inline editor in
   App.tsx, blocked while busy). PR #33 (branch auto/chat-edit-rerun), 198/198.
