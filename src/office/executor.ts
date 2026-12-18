@@ -66,6 +66,8 @@ export interface Host {
   getSheetNames(): Promise<string[]>;
   readRange(address: string, maxRows: number): Promise<ReadResult>;
   readFormulas(address: string, maxRows: number): Promise<FormulaReadResult>;
+  /** Reads cell notes over a range. Optional: hosts without note support fail gracefully. */
+  readNotes?(address: string): Promise<NotesReadResult>;
   createTable(address: string, hasHeaders: boolean): Promise<{ address: string }>;
   addWorksheet?(name: string): Promise<void>;
   renameWorksheet?(oldName: string, newName: string): Promise<void>;
@@ -180,6 +182,44 @@ export interface PendingSheetDelete {
   note: string;
 }
 
+/** A note read off one cell: its plain text and where it sits. */
+export interface CellNote {
+  /** Cell address qualified with the sheet it was read from. */
+  cell: string;
+  /** The note's plain text. */
+  text: string;
+}
+
+export interface NotesReadResult {
+  address: string;
+  notes: CellNote[];
+}
+
+/** A cell note awaiting the user's yes/no. Never applied by the executor. */
+export interface PendingNote {
+  id: string;
+  address: string;
+  /** The note text to put on the cell. */
+  text: string;
+}
+
+/**
+ * Apply a pending note to a simple in-memory store (cell address -> text).
+ * Pure and host-free, so the staged-approval flow is unit-testable; the Excel
+ * host runs the same capture-then-overwrite against Office.js.
+ */
+export function applyNoteToStore(pending: PendingNote, store: Map<string, string>): { address: string; prior: string | null } {
+  const prior = store.get(pending.address) ?? null;
+  store.set(pending.address, pending.text);
+  return { address: pending.address, prior };
+}
+
+/** Put a note back the way it was; a note that did not exist before is removed. */
+export function revertNoteInStore(applied: { address: string; prior: string | null }, store: Map<string, string>): void {
+  if (applied.prior === null) store.delete(applied.address);
+  else store.set(applied.address, applied.prior);
+}
+
 export interface ExecutorDeps {
   host: Host;
   /** Shows the user a diff; returns what the model is told. */
@@ -192,6 +232,8 @@ export interface ExecutorDeps {
   stageSheetRename?: (rename: PendingSheetRename) => void;
   /** Shows the user a sheet delete proposal. */
   stageSheetDelete?: (del: PendingSheetDelete) => void;
+  /** Shows the user a cell-note proposal. */
+  stageNote?: (note: PendingNote) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -414,7 +456,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -472,6 +514,41 @@ export function createExecutor(deps: ExecutorDeps) {
           note: res.truncated
             ? `Showing the formula view of the first ${res.formulas.length} of ${res.totalRows} rows.`
             : "Cells shown as literals are constants; cells shown with a leading = are live formulas the sheet recalculates.",
+        });
+      }
+
+      case "read_notes": {
+        const address = str(call.args, "address");
+        if (!address) return fail(call, "read_notes needs an `address`, e.g. \"A1:C99\".");
+        if (!host.readNotes) return fail(call, "This host does not support reading cell notes.");
+        const res = await host.readNotes(address);
+        return ok(call, {
+          address: res.address,
+          count: res.notes.length,
+          notes: res.notes,
+          note:
+            res.notes.length === 0
+              ? "No cell notes in that range — an empty result is normal, not an error."
+              : undefined,
+        });
+      }
+
+      case "propose_note": {
+        const address = str(call.args, "address");
+        const text = str(call.args, "text");
+        if (!address) return fail(call, "propose_note needs a single-cell `address`, e.g. \"B2\" or \"Sheet2!B2\".");
+        if (!text) return fail(call, "propose_note needs the note `text` to put on the cell.");
+        const bare = address.includes("!") ? address.slice(address.indexOf("!") + 1) : address;
+        if (bare.includes(":")) {
+          return fail(call, "propose_note works on ONE cell only; drop the range and name the cell, e.g. \"B2\".");
+        }
+        const cellNote: PendingNote = { id: `n${++writeSeq}`, address, text };
+        stageNote?.(cellNote);
+        return ok(call, {
+          staged: true,
+          address,
+          message:
+            "Shown to the user as a note proposal awaiting their approval. The cell note is unchanged until they accept. Say you have proposed the note — do not claim it has been added.",
         });
       }
 
