@@ -6,16 +6,19 @@ import {
 } from "../model/client.js";
 import { SYSTEM_PROMPT } from "../model/tools.js";
 import type { ToolCall, ToolResult } from "../model/tools.js";
-import { createExecutor, type PendingChart, type PendingFormat, type PendingSheetDelete, type PendingSheetRename, type PendingWrite } from "../office/executor.js";
+import { createExecutor, type PendingChart, type PendingFormat, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite } from "../office/executor.js";
 import {
   applyChart,
   applyFormat,
+  applyNote,
   applyWrite,
   excelHost,
   isInExcel,
   revertFormat,
+  revertNote,
   revertWrite,
   type AppliedFormat,
+  type AppliedNote,
   type AppliedWrite,
 } from "../office/excelHost.js";
 import { runAgent, trimHistory, type AgentEvent } from "./agent.js";
@@ -124,6 +127,14 @@ type Entry =
       del: PendingSheetDelete;
       status: "pending" | "applied" | "rejected";
       error?: string;
+    }
+  | {
+      kind: "note";
+      id: string;
+      note: PendingNote;
+      status: "pending" | "applied" | "reverted" | "rejected";
+      applied?: AppliedNote;
+      error?: string;
     };
 
 
@@ -177,6 +188,40 @@ function WriteDiff({ entry, onAccept, onReject, onRevert }: {
       {status === "pending" && (
         <div className="write-actions">
           <button className="btn primary" onClick={onAccept}>Apply to sheet</button>
+          <button className="btn ghost" onClick={onReject}>Discard</button>
+        </div>
+      )}
+      {status === "applied" && (
+        <div className="write-actions">
+          <span className="write-state">Applied</span>
+          <button className="btn ghost" onClick={onRevert}>Undo</button>
+        </div>
+      )}
+      {status === "reverted" && <div className="write-state">Reverted</div>}
+      {status === "rejected" && <div className="write-state">Discarded — sheet unchanged</div>}
+    </div>
+  );
+}
+
+/** Preview card for a staged cell-note proposal. */
+function NoteCard({ entry, onAccept, onReject, onRevert }: {
+  entry: Extract<Entry, { kind: "note" }>;
+  onAccept: () => void;
+  onReject: () => void;
+  onRevert: () => void;
+}) {
+  const { note, status } = entry;
+  return (
+    <div className={`write-card ${status}`}>
+      <div className="write-head">
+        <span className="write-note">Proposed cell note</span>
+        <span className="write-addr">{note.address}</span>
+      </div>
+      <div className="format-preview">{note.text}</div>
+      {entry.error && <div className="write-error">{entry.error}</div>}
+      {status === "pending" && (
+        <div className="write-actions">
+          <button className="btn primary" onClick={onAccept}>Add note</button>
           <button className="btn ghost" onClick={onReject}>Discard</button>
         </div>
       )}
@@ -470,6 +515,35 @@ export function App() {
     [patch],
   );
 
+  const acceptNote = useCallback(
+    async (id: string, pending: PendingNote) => {
+      try {
+        const applied = await applyNote(pending);
+        patch(id, (e) => (e.kind === "note" ? { ...e, status: "applied", applied } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "note" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
+  const revertNoteEntry = useCallback(
+    async (id: string, applied?: AppliedNote) => {
+      if (!applied) return;
+      try {
+        await revertNote(applied);
+        patch(id, (e) => (e.kind === "note" ? { ...e, status: "reverted" } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "note" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
   const revert = useCallback(
     async (id: string, applied?: AppliedWrite) => {
       if (!applied) return;
@@ -611,6 +685,7 @@ export function App() {
         stageChart: (chart) => push({ kind: "chart", id: nextId(), chart, status: "pending" }),
         stageSheetRename: (rename) => push({ kind: "sheet-rename", id: nextId(), rename, status: "pending" }),
         stageSheetDelete: (del) => push({ kind: "sheet-delete", id: nextId(), del, status: "pending" }),
+        stageNote: (note) => push({ kind: "note", id: nextId(), note, status: "pending" }),
       });
 
       convo.current = trimHistory([...convo.current, { role: "user", content: prompt }]);
@@ -894,6 +969,16 @@ export function App() {
                   acceptLabel="Delete sheet"
                   onAccept={() => void acceptSheetDelete(e.id, e.del)}
                   onReject={() => patch(e.id, (x) => (x.kind === "sheet-delete" ? { ...x, status: "rejected" } : x))}
+                />
+              );
+            case "note":
+              return (
+                <NoteCard
+                  key={e.id}
+                  entry={e}
+                  onAccept={() => void acceptNote(e.id, e.note)}
+                  onReject={() => patch(e.id, (x) => (x.kind === "note" ? { ...x, status: "rejected" } : x))}
+                  onRevert={() => void revertNoteEntry(e.id, e.applied)}
                 />
               );
             case "error":

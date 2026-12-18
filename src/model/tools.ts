@@ -105,6 +105,42 @@ export const TOOLS: ToolSchema[] = [
   {
     type: "function",
     function: {
+      name: "read_notes",
+      description:
+        "Read the cell notes/comments in a range as plain text with each note's cell address. Use this to surface annotations the user or colleagues left on the data. A range with no notes returns an empty list — that is normal, not an error.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: { type: "string", description: A1 },
+        },
+        required: ["address"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "propose_note",
+      description:
+        "Stage a cell note (comment) on ONE cell for the user to review. This does NOT modify the sheet — the user accepts or rejects the proposal. Adding a note where one exists replaces its text; the old text is kept for undo.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: {
+            type: "string",
+            description: "A single cell, e.g. \"B2\" or \"Sheet2!B2\". Ranges are rejected.",
+          },
+          text: { type: "string", description: "The note's plain text." },
+        },
+        required: ["address", "text"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "reconcile_columns",
       description:
         "Run the deterministic reconciliation engine over two amount columns (for example GL/book against bank). Returns exact integer-cent totals, one-to-one matched pairs with their real worksheet row numbers, unmatched rows on each side, the residual, and a transposition check. YOU MUST NOT do this arithmetic yourself — call this tool and report what it returns. Amounts are parsed from messy exports (parentheses negatives, DR/CR markers, currency symbols, European decimals).",
@@ -365,6 +401,7 @@ How you work:
 - To reorder rows (sort by a column), propose sort_range — it stages a before/after diff the user approves; never claim a sort is applied.
 - You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
 - For formatting, use propose_format (colours, bold/italic, number formats, conditional rules like red-for-negatives) rather than describing what the user should format by hand.
+- To annotate a cell, propose a note with propose_note (one cell, plain text) — say you have proposed it, never that you have added it. Use read_notes to see notes already on the sheet.
 - Chain tools when it helps: inspect, then read, then reconcile. You may call several before replying.
 - Formulas beat pasted numbers: when a result belongs in a cell, propose a live formula (e.g. "=SUMIF(A:A,\"x\",C:C)") with propose_write rather than a hardcoded total — the sheet must keep recalculating. Use read_formulas when you need to see how existing cells are computed.
 

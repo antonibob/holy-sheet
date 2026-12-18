@@ -22,7 +22,9 @@ import type {
   Host,
   PendingChart,
   PendingFormat,
+  PendingNote,
   PendingWrite,
+  NotesReadResult,
   RawSheetContext,
   ReadResult,
 } from "./executor.js";
@@ -51,6 +53,8 @@ interface RangeLike extends Loadable {
   columnCount: number;
   values: CellValue[][];
   formulas: Array<Array<string | number | null>>;
+  /** Plain-text note/comment on the range; null/empty when the cell has none. */
+  comment?: string | null;
   isNullObject?: boolean;
   getIntersectionOrNullObject(other: RangeLike): RangeLike;
   format: RangeFormatLike;
@@ -139,6 +143,9 @@ function clip(
 }
 
 const USED_PROPS = "address,rowIndex,columnIndex,rowCount,columnCount,isNullObject";
+
+/** Notes are annotations, not data: a soft cap on how far a notes read walks. */
+const NOTE_MAX_ROWS = 100;
 
 /**
  * Resolve an optional sheet-qualified address to its worksheet. A bare range
@@ -272,6 +279,36 @@ export const excelHost: Host = {
     });
   },
 
+  async readNotes(address: string): Promise<NotesReadResult> {
+    return excelOrThrow().run(async (ctx) => {
+      const { sheet, rangeAddress } = await resolveSheet(ctx, address);
+      const target = sheet.getRange(rangeAddress);
+      target.load("address,rowIndex,columnIndex,rowCount,columnCount");
+      const used = sheet.getUsedRangeOrNullObject();
+      used.load(USED_PROPS);
+      await ctx.sync();
+
+      const clipped = clip(sheet, target, used, NOTE_MAX_ROWS);
+      if (!clipped) {
+        return { address: qualify(sheet, target.address), notes: [] };
+      }
+      // Range.comment is only meaningful for a single cell, so probe each cell.
+      const probes: RangeLike[] = [];
+      for (let r = 0; r < clipped.range.rowCount; r++) {
+        for (let c = 0; c < clipped.range.columnCount; c++) {
+          const cell = sheet.getRangeByIndexes(clipped.range.rowIndex + r, clipped.range.columnIndex + c, 1, 1);
+          cell.load("address,comment");
+          probes.push(cell);
+        }
+      }
+      await ctx.sync();
+      const notes = probes
+        .filter((p) => typeof p.comment === "string" && p.comment.trim() !== "")
+        .map((p) => ({ cell: p.address, text: (p.comment as string).trim() }));
+      return { address: qualify(sheet, clipped.range.address), notes };
+    });
+  },
+
   async createTable(address: string, hasHeaders: boolean): Promise<{ address: string }> {
     return excelOrThrow().run(async (ctx) => {
       const { sheet, rangeAddress } = await resolveSheet(ctx, address);
@@ -372,6 +409,39 @@ export async function revertWrite(applied: AppliedWrite): Promise<void> {
   await excelOrThrow().run(async (ctx) => {
     const { sheet, rangeAddress } = await resolveSheet(ctx, applied.address);
     sheet.getRange(rangeAddress).formulas = applied.priorFormulas;
+    await ctx.sync();
+  });
+}
+
+/** Everything needed to put a cell note back. */
+export interface AppliedNote {
+  address: string;
+  /** The note text before we overwrote it; null when the cell had none. */
+  prior: string | null;
+}
+
+/**
+ * Set a cell's note, after the user accepted the proposal. Assigning ""
+ * removes a note, which is what undo does when there was none before.
+ */
+export async function applyNote(pending: PendingNote): Promise<AppliedNote> {
+  return excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, pending.address);
+    const range = sheet.getRange(rangeAddress);
+    range.load("address,comment");
+    await ctx.sync();
+    const prior = typeof range.comment === "string" && range.comment.trim() !== "" ? range.comment : null;
+    range.comment = pending.text;
+    await ctx.sync();
+    return { address: range.address, prior };
+  });
+}
+
+/** Put a cell note back the way it was. */
+export async function revertNote(applied: AppliedNote): Promise<void> {
+  await excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, applied.address);
+    sheet.getRange(rangeAddress).comment = applied.prior ?? "";
     await ctx.sync();
   });
 }

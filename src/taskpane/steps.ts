@@ -12,6 +12,8 @@ export const TOOL_LABELS: Record<string, string> = {
   get_sheet_context: "Inspecting the sheet",
   read_range: "Reading",
   read_formulas: "Reading formulas",
+  read_notes: "Reading notes",
+  propose_note: "Preparing a note",
   aggregate_range: "Summarising",
   reconcile_columns: "Reconciling",
   find_duplicates: "Checking for duplicates",
