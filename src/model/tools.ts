@@ -267,6 +267,36 @@ export const TOOLS: ToolSchema[] = [
   {
     type: "function",
     function: {
+      name: "propose_replace",
+      description:
+        "Stage a find-and-replace over a range for the user to approve. This does NOT modify the sheet — it shows a before/after diff the user accepts or rejects. Returns the number of cells that would change.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: { type: "string", description: A1 },
+          findText: { type: "string", description: "Text to search for." },
+          replaceText: { type: "string", description: "Text to replace matches with." },
+          matchCase: {
+            type: "boolean",
+            description: "If true, match is case-sensitive; otherwise case-insensitive. Defaults to false.",
+          },
+          matchEntireCell: {
+            type: "boolean",
+            description: "If true, the entire cell contents must match findText to be replaced. Defaults to false.",
+          },
+          note: {
+            type: "string",
+            description: "One short line telling the user what this change does, shown above the diff.",
+          },
+        },
+        required: ["address", "findText", "replaceText"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "propose_chart",
       description: "Stage a chart proposal for the user to review. This does NOT modify the sheet — it shows the user a proposed chart which they accept or reject. This is the ONLY way to put a chart into a sheet. Never claim you have inserted a chart; say you have proposed it.",
       parameters: {
