@@ -786,6 +786,52 @@ export function createExecutor(deps: ExecutorDeps) {
             "Shown to the user as a before/after diff awaiting their approval. The sheet is unchanged until they accept. Tell the user what you have proposed and why — do not claim it has been applied.",
         });
       }
+      case "propose_replace": {
+        const address = str(call.args, "address");
+        const findText = str(call.args, "findText");
+        const replaceText = str(call.args, "replaceText");
+        const matchCase = call.args.matchCase === true;
+        const matchEntireCell = call.args.matchEntireCell === true;
+        const note = str(call.args, "note");
+        if (!address) return fail(call, "propose_replace needs an `address`, e.g. \"A1:D200\".");
+        if (!findText) return fail(call, "propose_replace needs the `findText` to search for.");
+        if (replaceText === null) return fail(call, "propose_replace needs the `replaceText` to replace matches with.");
+        const res = await host.readRange(address, ABSOLUTE_MAX_ROWS);
+        if (res.truncated) {
+          return fail(call, `Range has ${res.totalRows} rows, past the ${ABSOLUTE_MAX_ROWS}-row ceiling. Narrow the address.`);
+        }
+        let matchCount = 0;
+        const newValues = res.values.map((row) =>
+          row.map((cell) => {
+            const cellStr = cell === null || cell === undefined ? "" : String(cell);
+            const flags = matchCase ? "g" : "gi";
+            const pattern = findText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const re = new RegExp(matchEntireCell ? `^${pattern}$` : pattern, flags);
+            const replaced = cellStr.replace(re, replaceText);
+            if (replaced !== cellStr) {
+              matchCount++;
+              return replaced;
+            }
+            return cell;
+          })
+        );
+        const defaultNote = note ?? `Replace "${findText}" with "${replaceText}" in ${address}`;
+        const write: PendingWrite = {
+          id: `w${++writeSeq}`,
+          address,
+          note: defaultNote,
+          values: newValues,
+          before: res.values,
+        };
+        stageWrite(write);
+        return ok(call, {
+          staged: true,
+          address,
+          matchCount,
+          message:
+            `Shown to the user as a before/after diff awaiting their approval. ${matchCount} cell(s) would change. Tell the user what you have proposed and why — do not claim it has been applied.`,
+        });
+      }
       case "propose_chart": {
         const address = str(call.args, "address");
         const chartType = str(call.args, "chartType");
