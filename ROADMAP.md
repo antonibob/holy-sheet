@@ -41,6 +41,11 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-19 Find & replace parity increment (all 11 items done, general gap):
+  staged propose_replace tool (range find/replace, matchCase/matchEntireCell,
+  true substring replacement with literal escaping, matchCount reported,
+  undo-safe PendingWrite approval flow), 7 new tests. PR #35
+  (branch auto/find-replace), 219/219 + typecheck clean.
 - 2026-12-18 Cell notes (general parity beyond the 11-item list): read_notes +
   staged propose_note (single cell, undo-safe apply/revert, approval-flow card),
   14 new tests. PR #34 (branch auto/cell-notes), 212/212. Also merged last
