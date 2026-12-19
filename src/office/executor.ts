@@ -804,19 +804,13 @@ export function createExecutor(deps: ExecutorDeps) {
         const newValues = res.values.map((row) =>
           row.map((cell) => {
             const cellStr = cell === null || cell === undefined ? "" : String(cell);
-            let matches = false;
-            if (matchEntireCell) {
-              const target = matchCase ? findText : findText.toLowerCase();
-              const value = matchCase ? cellStr : cellStr.toLowerCase();
-              matches = value === target;
-            } else {
-              const target = matchCase ? findText : findText.toLowerCase();
-              const value = matchCase ? cellStr : cellStr.toLowerCase();
-              matches = value.includes(target);
-            }
-            if (matches) {
+            const flags = matchCase ? "g" : "gi";
+            const pattern = findText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const re = new RegExp(matchEntireCell ? `^${pattern}$` : pattern, flags);
+            const replaced = cellStr.replace(re, replaceText);
+            if (replaced !== cellStr) {
               matchCount++;
-              return replaceText;
+              return replaced;
             }
             return cell;
           })

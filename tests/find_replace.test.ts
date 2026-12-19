@@ -72,7 +72,7 @@ describe("propose_replace", () => {
       matchCount: 0,
     });
     expect(staged.length).toBe(1);
-    const write = staged[0];
+    const write = staged[0]!;
     expect(write.address).toBe("A1:B2");
     expect(write.values).toEqual([["hello", "world"], ["foo", "bar"]]);
     expect(write.before).toEqual([["hello", "world"], ["foo", "bar"]]);
@@ -94,7 +94,7 @@ describe("propose_replace", () => {
       matchCount: 1,
     });
     expect(staged.length).toBe(1);
-    const write = staged[0];
+    const write = staged[0]!;
     expect(write.address).toBe("A1:B2");
     expect(write.values).toEqual([["hi", "world"], ["foo", "Bar"]]);
     expect(write.before).toEqual([["Hello", "world"], ["foo", "Bar"]]);
@@ -117,7 +117,7 @@ describe("propose_replace", () => {
       matchCount: 0,
     });
     expect(staged.length).toBe(1);
-    const write = staged[0];
+    const write = staged[0]!;
     expect(write.values).toEqual([["Hello", "world"], ["foo", "Bar"]]);
     expect(write.before).toEqual([["Hello", "world"], ["foo", "Bar"]]);
   });
@@ -139,9 +139,38 @@ describe("propose_replace", () => {
       matchCount: 2,
     });
     expect(staged.length).toBe(1);
-    const write = staged[0];
+    const write = staged[0]!;
     expect(write.values).toEqual([["Hi", "world"], ["Hi", "Bar"]]);
     expect(write.before).toEqual([["Hello", "world"], ["Hello", "Bar"]]);
+  });
+
+  it("substring replace keeps surrounding text (matchEntireCell false)", async () => {
+    const host = fakeHost([["foo bar"], ["barfoo"], ["bar"]]);
+    const { execute, staged } = makeExecutor(host);
+    const res = await execute(call("propose_replace", {
+      address: "A1:A3",
+      findText: "foo",
+      replaceText: "baz",
+    }));
+    expect(res.isError).toBeUndefined();
+    const content = res.content as any;
+    expect(content.matchCount).toBe(2);
+    const write = staged[0]!;
+    expect(write.values).toEqual([["baz bar"], ["barbaz"], ["bar"]]);
+  });
+
+  it("regex metacharacters in findText are literal", async () => {
+    const host = fakeHost([["a.b"], ["axb"]]);
+    const { execute, staged } = makeExecutor(host);
+    const res = await execute(call("propose_replace", {
+      address: "A1:A2",
+      findText: "a.b",
+      replaceText: "X",
+    }));
+    expect(res.isError).toBeUndefined();
+    const content = res.content as any;
+    expect(content.matchCount).toBe(1);
+    expect(staged[0]!.values).toEqual([["X"], ["axb"]]);
   });
 
   it("numbers/formulas preserved for unchanged cells", async () => {
@@ -163,7 +192,7 @@ describe("propose_replace", () => {
       matchCount: 1,
     });
     expect(staged.length).toBe(1);
-    const write = staged[0];
+    const write = staged[0]!;
     expect(write.address).toBe("A1:C2");
     expect(write.values).toEqual([
       [123, "=SUM(A1:B1)", "hello"],
