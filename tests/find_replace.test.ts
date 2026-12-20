@@ -173,6 +173,20 @@ describe("propose_replace", () => {
     expect(staged[0]!.values).toEqual([["X"], ["axb"]]);
   });
 
+  it("$-sequences in replaceText are literal", async () => {
+    const host = fakeHost([["price x"], ["keep"]]);
+    const { execute, staged } = makeExecutor(host);
+    const res = await execute(call("propose_replace", {
+      address: "A1:A2",
+      findText: "x",
+      replaceText: "$& $100",
+    }));
+    expect(res.isError).toBeUndefined();
+    const content = res.content as any;
+    expect(content.matchCount).toBe(1);
+    expect(staged[0]!.values).toEqual([["price $& $100"], ["keep"]]);
+  });
+
   it("numbers/formulas preserved for unchanged cells", async () => {
     const host = fakeHost([
       [123, "=SUM(A1:B1)", "hello"],
