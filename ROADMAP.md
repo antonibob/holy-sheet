@@ -45,7 +45,9 @@ Baseline: 87/87 vitest tests passing.
   staged propose_replace tool (range find/replace, matchCase/matchEntireCell,
   true substring replacement with literal escaping, matchCount reported,
   undo-safe PendingWrite approval flow), 7 new tests. PR #35
-  (branch auto/find-replace), 219/219 + typecheck clean.
+  (branch auto/find-replace), 219/219 + typecheck clean. Verified and merged
+  2026-12-20 with one fix from review: dollar-sign sequences in replaceText are
+  now escaped via a function replacer so they stay literal (+1 test, 220/220).
 - 2026-12-18 Cell notes (general parity beyond the 11-item list): read_notes +
   staged propose_note (single cell, undo-safe apply/revert, approval-flow card),
   14 new tests. PR #34 (branch auto/cell-notes), 212/212. Also merged last
