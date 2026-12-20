@@ -807,7 +807,7 @@ export function createExecutor(deps: ExecutorDeps) {
             const flags = matchCase ? "g" : "gi";
             const pattern = findText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
             const re = new RegExp(matchEntireCell ? `^${pattern}$` : pattern, flags);
-            const replacement = replaceText.replace(/\$/g, "$$");
+            const replacement = replaceText.replace(/\$/g, () => "$$");
             const replaced = cellStr.replace(re, replacement);
             if (replaced !== cellStr) {
               matchCount++;
