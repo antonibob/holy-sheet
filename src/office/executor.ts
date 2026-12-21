@@ -350,6 +350,35 @@ export function sortRangeValues(
   return [header, ...body];
 }
 
+/**
+ * Insert `count` blank rows at zero-based offset `atRow`, shifting the rows
+ * below down. Pure: returns new arrays, never mutates the input. Row width is
+ * preserved from the widest existing row so the diff stays a clean grid.
+ */
+export function insertRowsValues(
+  values: CellValue[][],
+  atRow: number,
+  count: number,
+): CellValue[][] {
+  const width = Math.max(0, ...values.map((r) => r.length));
+  const blank = Array.from({ length: count }, () => Array.from({ length: width }, () => null));
+  const out = values.map((r) => [...r]);
+  out.splice(atRow, 0, ...blank);
+  return out;
+}
+
+/**
+ * Remove rows `fromRow`..`toRow` (both zero-based, inclusive). Pure: returns
+ * new arrays, never mutates the input.
+ */
+export function deleteRowsValues(
+  values: CellValue[][],
+  fromRow: number,
+  toRow: number,
+): CellValue[][] {
+  return [...values.slice(0, fromRow), ...values.slice(toRow + 1)];
+}
+
 function ok(call: ToolCall, content: unknown): ToolResult {
   return { toolCallId: call.id, name: call.name, content };
 }
@@ -833,6 +862,90 @@ export function createExecutor(deps: ExecutorDeps) {
             `Shown to the user as a before/after diff awaiting their approval. ${matchCount} cell(s) would change. Tell the user what you have proposed and why — do not claim it has been applied.`,
         });
       }
+      case "propose_insert_rows": {
+        const address = str(call.args, "address");
+        const atRow = int(call.args, "atRow");
+        const count = int(call.args, "count") ?? 1;
+        if (!address) return fail(call, "propose_insert_rows needs an `address`, e.g. \"A1:D200\".");
+        if (atRow === null || atRow < 0) {
+          return fail(call, "propose_insert_rows needs integer `atRow` — the zero-based row offset within the address where the blank rows go.");
+        }
+        if (count === null || count < 1 || count > 1000) {
+          return fail(call, "propose_insert_rows needs integer `count` between 1 and 1000.");
+        }
+        const res = await host.readRange(address, ABSOLUTE_MAX_ROWS);
+        if (res.truncated) {
+          return fail(call, `Range has ${res.totalRows} rows, past the ${ABSOLUTE_MAX_ROWS}-row ceiling. Narrow the address.`);
+        }
+        if (atRow > res.values.length) {
+          return fail(call, `\`atRow\`=${atRow} is past the end of ${address} (${res.values.length} rows).`);
+        }
+        const width = Math.max(0, ...res.values.map((r) => r.length));
+        const after = insertRowsValues(res.values, atRow, count);
+        const note = str(call.args, "note") ?? `Insert ${count} row(s) in ${address}`;
+        const write: PendingWrite = {
+          id: `w${++writeSeq}`,
+          address,
+          note,
+          values: after,
+          before: res.values,
+        };
+        stageWrite(write);
+        return ok(call, {
+          staged: true,
+          address,
+          inserted: count,
+          atRow,
+          columns: width,
+          message:
+            "Shown to the user as a before/after diff awaiting their approval. The sheet is unchanged until they accept. Tell the user what you have proposed and why — do not claim it has been applied.",
+        });
+      }
+
+      case "propose_delete_rows": {
+        const address = str(call.args, "address");
+        const fromRow = int(call.args, "fromRow");
+        const toRow = int(call.args, "toRow");
+        if (!address) return fail(call, "propose_delete_rows needs an `address`, e.g. \"A1:D200\".");
+        if (fromRow === null || fromRow < 0) {
+          return fail(call, "propose_delete_rows needs integer `fromRow` — the zero-based offset of the first row to delete.");
+        }
+        if (toRow === null || toRow < 0) {
+          return fail(call, "propose_delete_rows needs integer `toRow` — the zero-based offset of the last row to delete (inclusive).");
+        }
+        const res = await host.readRange(address, ABSOLUTE_MAX_ROWS);
+        if (res.truncated) {
+          return fail(call, `Range has ${res.totalRows} rows, past the ${ABSOLUTE_MAX_ROWS}-row ceiling. Narrow the address.`);
+        }
+        if (fromRow === 0) {
+          return fail(call, "The first row of the range is treated as its header and cannot be deleted; start at fromRow=1.");
+        }
+        if (toRow < fromRow || toRow >= res.values.length) {
+          return fail(call, `\`toRow\`=${toRow} is out of range for ${address} (${res.values.length} rows) or below \`fromRow\`=${fromRow}.`);
+        }
+        const width = Math.max(0, ...res.values.map((r) => r.length));
+        const after = deleteRowsValues(res.values, fromRow, toRow);
+        const note = str(call.args, "note") ?? `Delete ${toRow - fromRow + 1} row(s) from ${address}`;
+        const write: PendingWrite = {
+          id: `w${++writeSeq}`,
+          address,
+          note,
+          values: after,
+          before: res.values,
+        };
+        stageWrite(write);
+        return ok(call, {
+          staged: true,
+          address,
+          deleted: toRow - fromRow + 1,
+          fromRow,
+          toRow,
+          columns: width,
+          message:
+            "Shown to the user as a before/after diff awaiting their approval. The sheet is unchanged until they accept. Tell the user what you have proposed and why — do not claim it has been applied.",
+        });
+      }
+
       case "propose_chart": {
         const address = str(call.args, "address");
         const chartType = str(call.args, "chartType");
