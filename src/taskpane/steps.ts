@@ -18,6 +18,8 @@ export const TOOL_LABELS: Record<string, string> = {
   reconcile_columns: "Reconciling",
   find_duplicates: "Checking for duplicates",
   propose_write: "Preparing a change",
+  propose_insert_rows: "Preparing row insertion",
+  propose_delete_rows: "Preparing row deletion",
   propose_format: "Preparing formatting",
   propose_chart: "Preparing a chart",
   create_table: "Creating a table",
