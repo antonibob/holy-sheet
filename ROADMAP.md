@@ -41,6 +41,15 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-22 Column operations parity increment: staged propose_insert_columns /
+  propose_delete_columns (blank columns shift right; all-columns deletion
+  refused; pure insertColumnsValues/deleteColumnsValues helpers, undo-safe
+  PendingWrite approval flow, step labels, system-prompt bullet), 13 new tests.
+  PR #37 (branch auto/column-ops), 247/247 + typecheck clean. Verified and
+  merged 2026-12-22. Cheap-model (nemotron) attempt abandoned mid-work with a
+  broken test file (row semantics under column names); orchestrator finished
+  the implementation. Also merged this cycle: PR #36 staged row operations
+  (propose_insert_rows / propose_delete_rows), verified 234/234 before merge.
 - 2026-12-19 Find & replace parity increment (all 11 items done, general gap):
   staged propose_replace tool (range find/replace, matchCase/matchEntireCell,
   true substring replacement with literal escaping, matchCount reported,
