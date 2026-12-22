@@ -368,6 +368,39 @@ export function insertRowsValues(
 }
 
 /**
+ * Insert `count` blank columns at zero-based offset `atColumn`, shifting the
+ * columns to the right. Pure: returns new arrays, never mutates the input.
+ * Rows may be ragged; a short row is padded up to the widest row so the diff
+ * stays a clean grid.
+ */
+export function insertColumnsValues(
+  values: CellValue[][],
+  atColumn: number,
+  count: number,
+): CellValue[][] {
+  const width = Math.max(0, ...values.map((r) => r.length));
+  return values.map((r) => {
+    const row: CellValue[] = [...r, ...Array.from({ length: width - r.length }, () => null)];
+    row.splice(atColumn, 0, ...Array.from({ length: count }, () => null));
+    return row;
+  });
+}
+
+/**
+ * Remove columns `fromColumn`..`toColumn` (both zero-based, inclusive) from
+ * every row. Pure: returns new arrays, never mutates the input.
+ */
+export function deleteColumnsValues(
+  values: CellValue[][],
+  fromColumn: number,
+  toColumn: number,
+): CellValue[][] {
+  return values.map(
+    (r) => [...r.slice(0, fromColumn), ...r.slice(toColumn + 1)],
+  );
+}
+
+/**
  * Remove rows `fromRow`..`toRow` (both zero-based, inclusive). Pure: returns
  * new arrays, never mutates the input.
  */
@@ -941,6 +974,90 @@ export function createExecutor(deps: ExecutorDeps) {
           fromRow,
           toRow,
           columns: width,
+          message:
+            "Shown to the user as a before/after diff awaiting their approval. The sheet is unchanged until they accept. Tell the user what you have proposed and why — do not claim it has been applied.",
+        });
+      }
+
+      case "propose_insert_columns": {
+        const address = str(call.args, "address");
+        const atColumn = int(call.args, "atColumn");
+        const count = int(call.args, "count") ?? 1;
+        if (!address) return fail(call, "propose_insert_columns needs an `address`, e.g. \"A1:D200\".");
+        if (atColumn === null || atColumn < 0) {
+          return fail(call, "propose_insert_columns needs integer `atColumn` — the zero-based column offset within the address where the blank columns go.");
+        }
+        if (count === null || count < 1 || count > 500) {
+          return fail(call, "propose_insert_columns needs integer `count` between 1 and 500.");
+        }
+        const res = await host.readRange(address, ABSOLUTE_MAX_ROWS);
+        if (res.truncated) {
+          return fail(call, `Range has ${res.totalRows} rows, past the ${ABSOLUTE_MAX_ROWS}-row ceiling. Narrow the address.`);
+        }
+        const width = Math.max(0, ...res.values.map((r) => r.length));
+        if (atColumn > width) {
+          return fail(call, `\`atColumn\`=${atColumn} is past the end of ${address} (${width} columns).`);
+        }
+        const after = insertColumnsValues(res.values, atColumn, count);
+        const note = str(call.args, "note") ?? `Insert ${count} column(s) in ${address}`;
+        const write: PendingWrite = {
+          id: `w${++writeSeq}`,
+          address,
+          note,
+          values: after,
+          before: res.values,
+        };
+        stageWrite(write);
+        return ok(call, {
+          staged: true,
+          address,
+          inserted: count,
+          atColumn,
+          columns: width + count,
+          message:
+            "Shown to the user as a before/after diff awaiting their approval. The sheet is unchanged until they accept. Tell the user what you have proposed and why — do not claim it has been applied.",
+        });
+      }
+
+      case "propose_delete_columns": {
+        const address = str(call.args, "address");
+        const fromColumn = int(call.args, "fromColumn");
+        const toColumn = int(call.args, "toColumn");
+        if (!address) return fail(call, "propose_delete_columns needs an `address`, e.g. \"A1:D200\".");
+        if (fromColumn === null || fromColumn < 0) {
+          return fail(call, "propose_delete_columns needs integer `fromColumn` — the zero-based offset of the first column to delete.");
+        }
+        if (toColumn === null || toColumn < 0) {
+          return fail(call, "propose_delete_columns needs integer `toColumn` — the zero-based offset of the last column to delete (inclusive).");
+        }
+        const res = await host.readRange(address, ABSOLUTE_MAX_ROWS);
+        if (res.truncated) {
+          return fail(call, `Range has ${res.totalRows} rows, past the ${ABSOLUTE_MAX_ROWS}-row ceiling. Narrow the address.`);
+        }
+        const width = Math.max(0, ...res.values.map((r) => r.length));
+        if (toColumn < fromColumn || toColumn >= width) {
+          return fail(call, `\`toColumn\`=${toColumn} is out of range for ${address} (${width} columns) or below \`fromColumn\`=${fromColumn}.`);
+        }
+        if (toColumn - fromColumn + 1 >= width) {
+          return fail(call, `Deleting columns ${fromColumn}..${toColumn} would remove ALL ${width} columns of ${address}. Leave at least one column.`);
+        }
+        const after = deleteColumnsValues(res.values, fromColumn, toColumn);
+        const note = str(call.args, "note") ?? `Delete ${toColumn - fromColumn + 1} column(s) from ${address}`;
+        const write: PendingWrite = {
+          id: `w${++writeSeq}`,
+          address,
+          note,
+          values: after,
+          before: res.values,
+        };
+        stageWrite(write);
+        return ok(call, {
+          staged: true,
+          address,
+          deleted: toColumn - fromColumn + 1,
+          fromColumn,
+          toColumn,
+          columns: width - (toColumn - fromColumn + 1),
           message:
             "Shown to the user as a before/after diff awaiting their approval. The sheet is unchanged until they accept. Tell the user what you have proposed and why — do not claim it has been applied.",
         });

@@ -20,6 +20,8 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_write: "Preparing a change",
   propose_insert_rows: "Preparing row insertion",
   propose_delete_rows: "Preparing row deletion",
+  propose_insert_columns: "Preparing column insertion",
+  propose_delete_columns: "Preparing column deletion",
   propose_format: "Preparing formatting",
   propose_chart: "Preparing a chart",
   create_table: "Creating a table",
