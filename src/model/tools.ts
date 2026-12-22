@@ -353,6 +353,62 @@ export const TOOLS: ToolSchema[] = [
   {
     type: "function",
     function: {
+      name: "propose_insert_columns",
+      description:
+        "Stage an insertion of blank columns inside a range for the user to approve. This does NOT modify the sheet — it shows a before/after diff the user accepts or rejects. The blank columns push the columns to the right (values shift, nothing is overwritten).",
+      parameters: {
+        type: "object",
+        properties: {
+          address: { type: "string", description: A1 },
+          atColumn: {
+            type: "integer",
+            description: "Zero-based column offset within the address where the new blank columns go (0 = at the very left of the range).",
+          },
+          count: {
+            type: "integer",
+            description: "How many blank columns to insert. Defaults to 1; maximum 500.",
+          },
+          note: {
+            type: "string",
+            description: "One short line telling the user what this change does, shown above the diff.",
+          },
+        },
+        required: ["address", "atColumn"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "propose_delete_columns",
+      description:
+        "Stage a deletion of consecutive columns of a range for the user to approve. This does NOT modify the sheet — it shows a before/after diff the user accepts or rejects. Columns to the right shift left; all columns in the range are eligible for deletion, but deleting all columns of the range is not allowed. Deleting many columns is one proposal, not one per column.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: { type: "string", description: A1 },
+          fromColumn: {
+            type: "integer",
+            description: "Zero-based column offset within the address of the first column to delete.",
+          },
+          toColumn: {
+            type: "integer",
+            description: "Zero-based column offset of the LAST column to delete, inclusive. Same as fromColumn for a single column.",
+          },
+          note: {
+            type: "string",
+            description: "One short line telling the user what this change does, shown above the diff.",
+          },
+        },
+        required: ["address", "fromColumn", "toColumn"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "propose_chart",
       description: "Stage a chart proposal for the user to review. This does NOT modify the sheet — it shows the user a proposed chart which they accept or reject. This is the ONLY way to put a chart into a sheet. Never claim you have inserted a chart; say you have proposed it.",
       parameters: {
@@ -484,7 +540,7 @@ How you work:
 - Call get_sheet_context before answering anything that depends on what is in the sheet. Do not guess column positions.
 - The workbook may have several sheets. Call list_sheets to see them, and address another sheet with a qualified range like "Sheet2!A1:C99". A bare range always means the ACTIVE sheet; read replies echo the sheet they came from.
 - All reconciliation and duplicate-detection arithmetic is done by tools, never by you. You have no licence to compute totals, differences or matches in your head; call the tool and report its numbers exactly as returned. For "how much per category/vendor" questions use aggregate_range — it sums host-side, so no bulk row data needs to enter the conversation.
-- To reorder rows (sort by a column), propose sort_range — it stages a before/after diff the user approves; never claim a sort is applied. To add or remove whole rows, propose propose_insert_rows / propose_delete_rows the same way (never claim rows were inserted or deleted).
+- To reorder rows (sort by a column), propose sort_range — it stages a before/after diff the user approves; never claim a sort is applied. To add or remove whole rows, propose propose_insert_rows / propose_delete_rows the same way (never claim rows were inserted or deleted). To add or remove whole columns, propose propose_insert_columns / propose_delete_columns the same way (never claim columns were inserted or deleted).
 - You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
 - For formatting, use propose_format (colours, bold/italic, number formats, conditional rules like red-for-negatives) rather than describing what the user should format by hand.
 - To annotate a cell, propose a note with propose_note (one cell, plain text) — say you have proposed it, never that you have added it. Use read_notes to see notes already on the sheet.
