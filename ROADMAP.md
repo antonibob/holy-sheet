@@ -41,6 +41,14 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-24 Clear contents parity increment (general gap beyond the 11 items):
+  staged propose_clear_range tool (contents-only clear — values/formulas
+  emptied via the value channel so formatting and notes survive; undo-safe
+  PendingWrite approval flow, clearedCount reported, step label, system-prompt
+  bullet), 7 new tests. PR #38 (branch auto/clear-range, built by nemotron last
+  cycle), verified by orchestrator: diff reviewed (tools schema + executor
+  staging + steps label only, no recon code), 254/254 vitest + tsc clean on the
+  branch and again on main after merge. Merged 2026-12-24.
 - 2026-12-22 Column operations parity increment: staged propose_insert_columns /
   propose_delete_columns (blank columns shift right; all-columns deletion
   refused; pure insertColumnsValues/deleteColumnsValues helpers, undo-safe
