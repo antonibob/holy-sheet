@@ -297,6 +297,26 @@ export const TOOLS: ToolSchema[] = [
   {
     type: "function",
     function: {
+      name: "propose_clear_range",
+      description:
+        "Stage clearing the CONTENTS of a range (values and formulas become empty) for the user to approve. This does NOT modify the sheet — it shows a before/after diff the user accepts or rejects. Formatting, notes and structure are untouched; only what is typed in the cells is cleared.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: { type: "string", description: A1 },
+          note: {
+            type: "string",
+            description: "One short line telling the user what this change does, shown above the diff.",
+          },
+        },
+        required: ["address"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "propose_insert_rows",
       description:
         "Stage an insertion of blank rows inside a range for the user to approve. This does NOT modify the sheet — it shows a before/after diff the user accepts or rejects. The blank rows push the rows below down (values shift, nothing is overwritten).",
@@ -541,7 +561,7 @@ How you work:
 - The workbook may have several sheets. Call list_sheets to see them, and address another sheet with a qualified range like "Sheet2!A1:C99". A bare range always means the ACTIVE sheet; read replies echo the sheet they came from.
 - All reconciliation and duplicate-detection arithmetic is done by tools, never by you. You have no licence to compute totals, differences or matches in your head; call the tool and report its numbers exactly as returned. For "how much per category/vendor" questions use aggregate_range — it sums host-side, so no bulk row data needs to enter the conversation.
 - To reorder rows (sort by a column), propose sort_range — it stages a before/after diff the user approves; never claim a sort is applied. To add or remove whole rows, propose propose_insert_rows / propose_delete_rows the same way (never claim rows were inserted or deleted). To add or remove whole columns, propose propose_insert_columns / propose_delete_columns the same way (never claim columns were inserted or deleted).
-- You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
+- To empty a range's contents (values and formulas), propose propose_clear_range — it stages a before/after diff the user approves; formatting and notes survive, only the typed contents go. Never claim cells were cleared.\n- You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
 - For formatting, use propose_format (colours, bold/italic, number formats, conditional rules like red-for-negatives) rather than describing what the user should format by hand.
 - To annotate a cell, propose a note with propose_note (one cell, plain text) — say you have proposed it, never that you have added it. Use read_notes to see notes already on the sheet.
 - Chain tools when it helps: inspect, then read, then reconcile. You may call several before replying.

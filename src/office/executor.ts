@@ -895,6 +895,35 @@ export function createExecutor(deps: ExecutorDeps) {
             `Shown to the user as a before/after diff awaiting their approval. ${matchCount} cell(s) would change. Tell the user what you have proposed and why — do not claim it has been applied.`,
         });
       }
+      case "propose_clear_range": {
+        const address = str(call.args, "address");
+        if (!address) return fail(call, "propose_clear_range needs an `address`, e.g. \"A1:D200\".");
+        const res = await host.readRange(address, ABSOLUTE_MAX_ROWS);
+        if (res.truncated) {
+          return fail(call, `Range has ${res.totalRows} rows, past the ${ABSOLUTE_MAX_ROWS}-row ceiling. Narrow the address.`);
+        }
+        const clearedCount = res.values.reduce(
+          (n, row) => n + row.filter((cell) => cell !== null && cell !== undefined && cell !== "").length,
+          0
+        );
+        const newValues = res.values.map((row) => row.map(() => null));
+        const note = str(call.args, "note") ?? `Clear contents of ${address}`;
+        const write: PendingWrite = {
+          id: `w${++writeSeq}`,
+          address,
+          note,
+          values: newValues,
+          before: res.values,
+        };
+        stageWrite(write);
+        return ok(call, {
+          staged: true,
+          address,
+          clearedCount,
+          message:
+            `Shown to the user as a before/after diff awaiting their approval. ${clearedCount} non-empty cell(s) would be cleared. Only contents are cleared — formatting and notes stay. Tell the user what you have proposed and why — do not claim it has been applied.`,
+        });
+      }
       case "propose_insert_rows": {
         const address = str(call.args, "address");
         const atRow = int(call.args, "atRow");
