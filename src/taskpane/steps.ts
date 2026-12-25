@@ -24,6 +24,7 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_delete_columns: "Preparing column deletion",
   propose_replace: "Preparing find & replace",
   propose_clear_range: "Preparing a clear",
+  propose_freeze_panes: "Preparing freeze panes",
   propose_format: "Preparing formatting",
   propose_chart: "Preparing a chart",
   create_table: "Creating a table",

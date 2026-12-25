@@ -72,6 +72,10 @@ export interface Host {
   addWorksheet?(name: string): Promise<void>;
   renameWorksheet?(oldName: string, newName: string): Promise<void>;
   deleteWorksheet?(name: string): Promise<void>;
+  /** Reads the active view's freeze state. Optional: hosts without pane support fail gracefully. */
+  getFreezePanes?(): Promise<FreezeState>;
+  /** Applies a freeze state (0/0 unfreezes). Optional: hosts without pane support fail gracefully. */
+  setFreezePanes?(frozenRows: number, frozenColumns: number): Promise<void>;
 }
 
 /** A change awaiting the user's yes/no. Never applied by the executor. */
@@ -169,6 +173,25 @@ export interface PendingChart {
   title?: string;
 }
 
+/** Freeze/unfreeze state of a worksheet's pane view. */
+export interface FreezeState {
+  frozen: boolean;
+  frozenRows: number;
+  frozenColumns: number;
+}
+
+/** A staged freeze/unfreeze-panes proposal awaiting the user's yes/no. */
+export interface PendingFreezePanes {
+  id: string;
+  /** Cell the panes freeze at ("B2" freezes row 1 and column A); kept for display. */
+  address: string;
+  note: string;
+  /** The view's freeze state before the change (for undo). */
+  previousState: FreezeState;
+  /** The freeze state after the change. */
+  newState: FreezeState;
+}
+
 export interface PendingSheetRename {
   id: string;
   oldName: string;
@@ -234,6 +257,8 @@ export interface ExecutorDeps {
   stageSheetDelete?: (del: PendingSheetDelete) => void;
   /** Shows the user a cell-note proposal. */
   stageNote?: (note: PendingNote) => void;
+  /** Shows the user a freeze/unfreeze-panes proposal. */
+  stageFreezePanes?: (freeze: PendingFreezePanes) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -518,7 +543,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -922,6 +947,45 @@ export function createExecutor(deps: ExecutorDeps) {
           clearedCount,
           message:
             `Shown to the user as a before/after diff awaiting their approval. ${clearedCount} non-empty cell(s) would be cleared. Only contents are cleared — formatting and notes stay. Tell the user what you have proposed and why — do not claim it has been applied.`,
+        });
+      }
+      case "propose_freeze_panes": {
+        const address = str(call.args, "address");
+        const unfreeze = call.args.unfreeze === true;
+        if (!address) {
+          return fail(call, 'propose_freeze_panes needs an `address`, e.g. "B2" to freeze row 1 and column A (or unfreeze: true).');
+        }
+        if (!unfreeze) {
+          const bare = address.includes("!") ? address.slice(address.indexOf("!") + 1) : address;
+          if (bare.includes(":")) {
+            return fail(call, 'propose_freeze_panes freezes at ONE cell; drop the range and name the cell, e.g. "B2".');
+          }
+        }
+        if (!host.getFreezePanes || !host.setFreezePanes) {
+          return fail(call, "This host does not support freezing panes.");
+        }
+        const previousState = await host.getFreezePanes();
+        const frozenRows = unfreeze ? 0 : startRowOf(address);
+        const frozenColumns = unfreeze ? 0 : startColumnOf(address);
+        const note =
+          str(call.args, "note") ??
+          (unfreeze ? "Unfreeze panes" : `Freeze panes above and left of ${address}`);
+        const pending: PendingFreezePanes = {
+          id: `f${++writeSeq}`,
+          address,
+          note,
+          previousState,
+          newState: { frozen: !unfreeze, frozenRows, frozenColumns },
+        };
+        stageFreezePanes?.(pending);
+        return ok(call, {
+          staged: true,
+          address,
+          unfreeze,
+          frozenRows,
+          frozenColumns,
+          message:
+            `Shown to the user as a proposal awaiting their approval. ${unfreeze ? "All frozen panes would be removed." : `${frozenRows} row(s) and ${frozenColumns} column(s) would be frozen.`} Tell the user what you have proposed and why — do not claim it has been applied.`,
         });
       }
       case "propose_insert_rows": {

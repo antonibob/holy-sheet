@@ -22,9 +22,11 @@ import type {
   Host,
   PendingChart,
   PendingFormat,
+  PendingFreezePanes,
   PendingNote,
   PendingWrite,
   NotesReadResult,
+  FreezeState,
   RawSheetContext,
   ReadResult,
 } from "./executor.js";
@@ -71,6 +73,11 @@ interface SheetLike extends Loadable {
   getRangeByIndexes(row: number, col: number, rows: number, cols: number): RangeLike;
   tables: { load(p: string): void; items: Array<{ name: string; getRange(): RangeLike }> };
   charts: { add(type: string, range: RangeLike): { title: { text: string } } };
+  freezePanes: {
+    freezeAt(location: string): void;
+    unfreeze(): void;
+    getLocationOrNullObject(): RangeLike;
+  };
 }
 
 interface ContextLike {
@@ -442,6 +449,84 @@ export async function revertNote(applied: AppliedNote): Promise<void> {
   await excelOrThrow().run(async (ctx) => {
     const { sheet, rangeAddress } = await resolveSheet(ctx, applied.address);
     sheet.getRange(rangeAddress).comment = applied.prior ?? "";
+    await ctx.sync();
+  });
+}
+
+/** Everything needed to put a freeze/unfreeze panes proposal back. */
+export interface AppliedFreezePanes {
+  address: string;
+  /** The freeze state before we changed it. */
+  previousState: FreezeState;
+}
+
+/** Zero-based column index -> spreadsheet letters (0 -> A, 26 -> AA). */
+function colLetter(index: number): string {
+  let n = index;
+  let out = "";
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return out;
+}
+
+/** The cell whose top-left pane boundary matches frozenRows/frozenColumns ("B2" for 1/1). */
+function freezeAnchor(rows: number, columns: number): string {
+  return `${colLetter(columns)}${rows + 1}`;
+}
+
+/** Read the active worksheet's current freeze state. */
+export async function getFreezeState(): Promise<FreezeState> {
+  return excelOrThrow().run(async (ctx) => {
+    const sheet = ctx.workbook.worksheets.getActiveWorksheet();
+    const loc = sheet.freezePanes.getLocationOrNullObject();
+    loc.load("address,isNullObject");
+    await ctx.sync();
+    if (loc.isNullObject || loc.address === "") {
+      return { frozen: false, frozenRows: 0, frozenColumns: 0 };
+    }
+    const m = /^([A-Z]+)(\d+)/.exec(loc.address.replace(/^[^!]*!/, ""));
+    return {
+      frozen: true,
+      frozenRows: m ? parseInt(m[2]!, 10) - 1 : 0,
+      frozenColumns: m ? columnIndexOf(m[1]!) : 0,
+    };
+  });
+}
+
+/** Reverse of colLetter: "A" -> 0, "AA" -> 26. */
+function columnIndexOf(letters: string): number {
+  let n = 0;
+  for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+
+/** Apply a staged freeze/unfreeze panes proposal, after the user accepted it. */
+export async function applyFreezePanes(pending: PendingFreezePanes): Promise<AppliedFreezePanes> {
+  return excelOrThrow().run(async (ctx) => {
+    const sheet = ctx.workbook.worksheets.getActiveWorksheet();
+    const { frozenRows, frozenColumns } = pending.newState;
+    if (frozenRows === 0 && frozenColumns === 0) {
+      sheet.freezePanes.unfreeze();
+    } else {
+      sheet.freezePanes.freezeAt(freezeAnchor(frozenRows, frozenColumns));
+    }
+    await ctx.sync();
+    return { address: pending.address, previousState: pending.previousState };
+  });
+}
+
+/** Restore the freeze state captured before a freeze/unfreeze proposal was applied. */
+export async function revertFreezePanes(applied: AppliedFreezePanes): Promise<void> {
+  await excelOrThrow().run(async (ctx) => {
+    const sheet = ctx.workbook.worksheets.getActiveWorksheet();
+    const { frozenRows, frozenColumns } = applied.previousState;
+    if (!applied.previousState.frozen || (frozenRows === 0 && frozenColumns === 0)) {
+      sheet.freezePanes.unfreeze();
+    } else {
+      sheet.freezePanes.freezeAt(freezeAnchor(frozenRows, frozenColumns));
+    }
     await ctx.sync();
   });
 }

@@ -6,18 +6,21 @@ import {
 } from "../model/client.js";
 import { SYSTEM_PROMPT } from "../model/tools.js";
 import type { ToolCall, ToolResult } from "../model/tools.js";
-import { createExecutor, type PendingChart, type PendingFormat, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite } from "../office/executor.js";
+import { createExecutor, type PendingChart, type PendingFormat, type PendingFreezePanes, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite } from "../office/executor.js";
 import {
   applyChart,
   applyFormat,
+  applyFreezePanes,
   applyNote,
   applyWrite,
   excelHost,
   isInExcel,
   revertFormat,
+  revertFreezePanes,
   revertNote,
   revertWrite,
   type AppliedFormat,
+  type AppliedFreezePanes,
   type AppliedNote,
   type AppliedWrite,
 } from "../office/excelHost.js";
@@ -135,6 +138,14 @@ type Entry =
       status: "pending" | "applied" | "reverted" | "rejected";
       applied?: AppliedNote;
       error?: string;
+    }
+  | {
+      kind: "freeze";
+      id: string;
+      freeze: PendingFreezePanes;
+      status: "pending" | "applied" | "reverted" | "rejected";
+      applied?: AppliedFreezePanes;
+      error?: string;
     };
 
 
@@ -222,6 +233,44 @@ function NoteCard({ entry, onAccept, onReject, onRevert }: {
       {status === "pending" && (
         <div className="write-actions">
           <button className="btn primary" onClick={onAccept}>Add note</button>
+          <button className="btn ghost" onClick={onReject}>Discard</button>
+        </div>
+      )}
+      {status === "applied" && (
+        <div className="write-actions">
+          <span className="write-state">Applied</span>
+          <button className="btn ghost" onClick={onRevert}>Undo</button>
+        </div>
+      )}
+      {status === "reverted" && <div className="write-state">Reverted</div>}
+      {status === "rejected" && <div className="write-state">Discarded — sheet unchanged</div>}
+    </div>
+  );
+}
+
+/** Preview card for a staged freeze/unfreeze-panes proposal. */
+function FreezeCard({ entry, onAccept, onReject, onRevert }: {
+  entry: Extract<Entry, { kind: "freeze" }>;
+  onAccept: () => void;
+  onReject: () => void;
+  onRevert: () => void;
+}) {
+  const { freeze, status } = entry;
+  const unfreeze = !freeze.newState.frozen;
+  const { frozenRows, frozenColumns } = freeze.newState;
+  return (
+    <div className={`write-card ${status}`}>
+      <div className="write-head">
+        <span className="write-note">{freeze.note}</span>
+        <span className="write-addr">{freeze.address}</span>
+      </div>
+      <div className="format-preview">
+        {unfreeze ? "Unfreeze all panes" : `Freeze ${frozenRows} row(s) and ${frozenColumns} column(s)`}
+      </div>
+      {entry.error && <div className="write-error">{entry.error}</div>}
+      {status === "pending" && (
+        <div className="write-actions">
+          <button className="btn primary" onClick={onAccept}>{unfreeze ? "Unfreeze" : "Freeze"}</button>
           <button className="btn ghost" onClick={onReject}>Discard</button>
         </div>
       )}
@@ -544,6 +593,35 @@ export function App() {
     [patch],
   );
 
+  const acceptFreeze = useCallback(
+    async (id: string, pending: PendingFreezePanes) => {
+      try {
+        const applied = await applyFreezePanes(pending);
+        patch(id, (e) => (e.kind === "freeze" ? { ...e, status: "applied", applied } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "freeze" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
+  const revertFreezeEntry = useCallback(
+    async (id: string, applied?: AppliedFreezePanes) => {
+      if (!applied) return;
+      try {
+        await revertFreezePanes(applied);
+        patch(id, (e) => (e.kind === "freeze" ? { ...e, status: "reverted" } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "freeze" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
   const revert = useCallback(
     async (id: string, applied?: AppliedWrite) => {
       if (!applied) return;
@@ -686,6 +764,7 @@ export function App() {
         stageSheetRename: (rename) => push({ kind: "sheet-rename", id: nextId(), rename, status: "pending" }),
         stageSheetDelete: (del) => push({ kind: "sheet-delete", id: nextId(), del, status: "pending" }),
         stageNote: (note) => push({ kind: "note", id: nextId(), note, status: "pending" }),
+        stageFreezePanes: (freeze) => push({ kind: "freeze", id: nextId(), freeze, status: "pending" }),
       });
 
       convo.current = trimHistory([...convo.current, { role: "user", content: prompt }]);
@@ -979,6 +1058,16 @@ export function App() {
                   onAccept={() => void acceptNote(e.id, e.note)}
                   onReject={() => patch(e.id, (x) => (x.kind === "note" ? { ...x, status: "rejected" } : x))}
                   onRevert={() => void revertNoteEntry(e.id, e.applied)}
+                />
+              );
+            case "freeze":
+              return (
+                <FreezeCard
+                  key={e.id}
+                  entry={e}
+                  onAccept={() => void acceptFreeze(e.id, e.freeze)}
+                  onReject={() => patch(e.id, (x) => (x.kind === "freeze" ? { ...x, status: "rejected" } : x))}
+                  onRevert={() => void revertFreezeEntry(e.id, e.applied)}
                 />
               );
             case "error":
