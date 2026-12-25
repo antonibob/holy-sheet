@@ -317,6 +317,34 @@ export const TOOLS: ToolSchema[] = [
   {
     type: "function",
     function: {
+      name: "propose_freeze_panes",
+      description:
+        "Stage freezing (or unfreezing) the panes of a worksheet for the user to approve. This does NOT modify the sheet — it shows a proposal the user accepts or rejects. Freezing at a cell locks everything above and to the left of it (e.g. freezing at B2 locks row 1 and column A). Use it when the user wants headers to stay visible while scrolling.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: {
+            type: "string",
+            description:
+              'The top-left cell of the scrollable area, e.g. "B2" to freeze row 1 and column A. Required unless unfreeze is true.',
+          },
+          unfreeze: {
+            type: "boolean",
+            description: "Set true to remove all frozen panes instead of freezing at an address.",
+          },
+          note: {
+            type: "string",
+            description: "One short line telling the user what this change does, shown above the proposal.",
+          },
+        },
+        required: ["address"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "propose_insert_rows",
       description:
         "Stage an insertion of blank rows inside a range for the user to approve. This does NOT modify the sheet — it shows a before/after diff the user accepts or rejects. The blank rows push the rows below down (values shift, nothing is overwritten).",
@@ -561,7 +589,9 @@ How you work:
 - The workbook may have several sheets. Call list_sheets to see them, and address another sheet with a qualified range like "Sheet2!A1:C99". A bare range always means the ACTIVE sheet; read replies echo the sheet they came from.
 - All reconciliation and duplicate-detection arithmetic is done by tools, never by you. You have no licence to compute totals, differences or matches in your head; call the tool and report its numbers exactly as returned. For "how much per category/vendor" questions use aggregate_range — it sums host-side, so no bulk row data needs to enter the conversation.
 - To reorder rows (sort by a column), propose sort_range — it stages a before/after diff the user approves; never claim a sort is applied. To add or remove whole rows, propose propose_insert_rows / propose_delete_rows the same way (never claim rows were inserted or deleted). To add or remove whole columns, propose propose_insert_columns / propose_delete_columns the same way (never claim columns were inserted or deleted).
-- To empty a range's contents (values and formulas), propose propose_clear_range — it stages a before/after diff the user approves; formatting and notes survive, only the typed contents go. Never claim cells were cleared.\n- You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
+- To empty a range's contents (values and formulas), propose propose_clear_range — it stages a before/after diff the user approves; formatting and notes survive, only the typed contents go. Never claim cells were cleared.
+- To freeze or unfreeze panes (keep headers visible while scrolling), propose propose_freeze_panes — it stages a proposal the user approves; freezing at "B2" locks row 1 and column A, and unfreeze: true removes frozen panes. Never claim panes are frozen or unfrozen.
+- You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
 - For formatting, use propose_format (colours, bold/italic, number formats, conditional rules like red-for-negatives) rather than describing what the user should format by hand.
 - To annotate a cell, propose a note with propose_note (one cell, plain text) — say you have proposed it, never that you have added it. Use read_notes to see notes already on the sheet.
 - Chain tools when it helps: inspect, then read, then reconcile. You may call several before replying.
