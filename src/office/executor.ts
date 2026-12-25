@@ -72,6 +72,9 @@ export interface Host {
   addWorksheet?(name: string): Promise<void>;
   renameWorksheet?(oldName: string, newName: string): Promise<void>;
   deleteWorksheet?(name: string): Promise<void>;
+  getFreezePanes?: () => Promise<{ frozen: boolean; frozenRows: number; frozenColumns: number }>;
+  setFreezePanes?: (frozenRows: number, frozenColumns: number) => Promise<void>;
+  unfreezePanes?: () => Promise<void>;
 }
 
 /** A change awaiting the user's yes/no. Never applied by the executor. */
@@ -169,6 +172,18 @@ export interface PendingChart {
   title?: string;
 }
 
+
+
+export interface PendingFreezePanes {
+  id: string;
+  address: string; // top-left cell address; used to determine sheet and freeze rows/columns
+  note: string;
+  /** State before the change */
+  previousState: { frozen: boolean; frozenRows: number; frozenColumns: number };
+  /** State after the change */
+  newState: { frozen: boolean; frozenRows: number; frozenColumns: number };
+}
+
 export interface PendingSheetRename {
   id: string;
   oldName: string;
@@ -234,6 +249,7 @@ export interface ExecutorDeps {
   stageSheetDelete?: (del: PendingSheetDelete) => void;
   /** Shows the user a cell-note proposal. */
   stageNote?: (note: PendingNote) => void;
+  stageFreezePanes?: (freeze: PendingFreezePanes) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -518,7 +534,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -922,6 +938,49 @@ export function createExecutor(deps: ExecutorDeps) {
           clearedCount,
           message:
             `Shown to the user as a before/after diff awaiting their approval. ${clearedCount} non-empty cell(s) would be cleared. Only contents are cleared — formatting and notes stay. Tell the user what you have proposed and why — do not claim it has been applied.`,
+        });
+      }
+      case "propose_freeze_panes": {
+        const address = str(call.args, "address");
+        const unfreeze = call.args.unfreeze === true;
+        const note = str(call.args, "note") ?? (unfreeze ? "Unfreeze panes" : `Freeze panes at ${address}`);
+        if (!address) {
+          return fail(call, "propose_freeze_panes needs an `address`, e.g. \\\"B2\\\" to freeze row 1 and column A.");
+        }
+        if (!unfreeze) {
+          const bare = address.includes("!") ? address.slice(address.indexOf("!") + 1) : address;
+          if (bare.includes(":")) {
+            return fail(call, "propose_freeze_panes works on ONE cell only; drop the range and name the cell, e.g. \"B2\".");
+          }
+        }
+        let currentState;
+        if (host.getFreezePanes) {
+          currentState = await host.getFreezePanes();
+        } else {
+          return fail(call, "This host does not support getting freeze panes.");
+        }
+        let frozenRows = 0;
+        let frozenColumns = 0;
+        if (!unfreeze) {
+          frozenRows = startRowOf(address);
+          frozenColumns = startColumnOf(address);
+        }
+        const newState = { frozen: !unfreeze, frozenRows, frozenColumns };
+        const pending: PendingFreezePanes = {
+          id: `z${++writeSeq}`,
+          address: address,
+          previousState: currentState,
+          newState,
+        };
+        stageFreezePanes?.(pending);
+        return ok(call, {
+          staged: true,
+          address: address,
+          unfreeze,
+          frozenRows,
+          frozenColumns,
+          message:
+            `Shown to the user as a freeze/unfreeze proposal awaiting their approval. ${unfreeze ? "Unfreeze panes" : `Freeze ${frozenRows} row(s) and ${frozenColumns} column(s)`}. Tell the user what you have proposed and why — do not claim it has been applied.`,
         });
       }
       case "propose_insert_rows": {

@@ -446,7 +446,44 @@ export async function revertNote(applied: AppliedNote): Promise<void> {
   });
 }
 
-/** Everything needed to put a range's formatting back. */
+/** Everything needed to put a freeze/unfreeze panes proposal back. */
+export interface AppliedFreezePanes {
+  address: string;
+  /** The freeze state before we changed it. */
+  previousState: { frozen: boolean; frozenRows: number; frozenColumns: number };
+}
+
+/** Apply a staged freeze/unfreeze panes proposal, after the user accepted it. */
+export async function applyFreezePanes(pending: PendingFreezePanes): Promise<AppliedFreezePanes> {
+  return excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, pending.address);
+    // Load the sheet name to ensure we have the right sheet.
+    sheet.load("name");
+    await ctx.sync();
+
+    const { frozenRows, frozenColumns } = pending.newState;
+    // Set the freeze panes: if both are 0, this unfreezes.
+    await sheet.freezePanes.set(frozenRows, frozenColumns);
+    await ctx.sync();
+
+    return {
+      address: pending.address,
+      previousState: pending.previousState,
+    };
+  });
+}
+
+/** Restore the freeze panes state captured before a change. */
+export async function revertFreezePanes(applied: AppliedFreezePanes): Promise<void> {
+  await excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, applied.address);
+    sheet.load("name");
+    await ctx.sync();
+    const { frozenRows, frozenColumns } = applied.previousState;
+    await sheet.freezePanes.set(frozenRows, frozenColumns);
+    await ctx.sync();
+  });
+}
 export interface AppliedFormat {
   address: string;
   prior: { fill: string | null; fontColor: string | null; bold: boolean | null; italic: boolean | null; numberFormat: string[][] | null };
