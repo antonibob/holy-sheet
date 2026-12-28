@@ -14,6 +14,7 @@ export const TOOL_LABELS: Record<string, string> = {
   read_formulas: "Reading formulas",
   read_notes: "Reading notes",
   propose_note: "Preparing a note",
+  propose_comment: "Preparing a comment",
   aggregate_range: "Summarising",
   reconcile_columns: "Reconciling",
   find_duplicates: "Checking for duplicates",

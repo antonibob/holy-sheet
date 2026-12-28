@@ -82,6 +82,12 @@ export interface Host {
   applyHyperlink?(pending: PendingHyperlink): Promise<AppliedHyperlink>;
   /** Revert an applied hyperlink. */
   revertHyperlink?(applied: AppliedHyperlink): Promise<void>;
+  /** Reads the threaded comment on a cell. Optional: hosts without comment support fail gracefully. */
+  getComment?(address: string): Promise<CommentState | null>;
+  /** Applies a comment state (text or null to delete). Optional: hosts without comment support fail gracefully. */
+  applyComment?(pending: PendingComment): Promise<AppliedComment>;
+  /** Revert an applied comment. */
+  revertComment?(applied: AppliedComment): Promise<void>;
 }
 
 /** A change awaiting the user's yes/no. Never applied by the executor. */
@@ -276,6 +282,31 @@ export interface AppliedHyperlink {
   previousState: HyperlinkState;
 }
 
+/** The state of a cell's threaded comment: its plain text (null when none). */
+export interface CommentState {
+  /** The comment's plain text, or null when the cell has none. */
+  text: string | null;
+}
+
+/** A cell comment awaiting the user's yes/no. Never applied by the executor. */
+export interface PendingComment {
+  id: string;
+  address: string;
+  /** One short line telling the user what this change does, shown above the proposal. */
+  note: string;
+  /** The comment state before the change (for undo). */
+  previousState: CommentState;
+  /** The comment state after the change. */
+  newState: CommentState;
+}
+
+/** Everything needed to put a cell comment back. */
+export interface AppliedComment {
+  address: string;
+  /** The comment state before we changed it. */
+  previousState: CommentState;
+}
+
 export interface ExecutorDeps {
   host: Host;
   /** Shows the user a diff; returns what the model is told. */
@@ -293,6 +324,8 @@ export interface ExecutorDeps {
   /** Shows the user a freeze/unfreeze-panes proposal. */
   stageFreezePanes?: (freeze: PendingFreezePanes) => void;
   stageHyperlink?: (hyperlink: PendingHyperlink) => void;
+  /** Shows the user a cell-comment proposal. */
+  stageComment?: (comment: PendingComment) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -577,7 +610,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes, stageHyperlink } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes, stageHyperlink, stageComment } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -1063,6 +1096,47 @@ export function createExecutor(deps: ExecutorDeps) {
             (remove
               ? "Hyperlink would be removed."
               : `Hyperlink would be set to ${newUrl} with display text ${newText ?? "(same as URL)"}.`) +
+            " Tell the user what you have proposed and why — do not claim it has been applied.",
+        });
+      }
+      case "propose_comment": {
+        const address = str(call.args, "address");
+        const text = str(call.args, "text");
+        const remove = call.args.remove === true;
+        const note = str(call.args, "note");
+        if (!address) {
+          return fail(call, "propose_comment needs an `address`, e.g. \"B2\" or \"Sheet2!B2\".");
+        }
+        const bare = address.includes("!") ? address.slice(address.indexOf("!") + 1) : address;
+        if (bare.includes(":")) {
+          return fail(call, "propose_comment works on ONE cell only; drop the range and name the cell, e.g. \"B2\".");
+        }
+        if (!remove && !text) {
+          return fail(call, "propose_comment needs the comment `text` unless `remove` is true.");
+        }
+        if (!host.getComment || !host.applyComment || !host.revertComment) {
+          return fail(call, "This host does not support cell comments.");
+        }
+        const previousState = await host.getComment?.(address) ?? { text: null };
+        const newText = remove ? null : text;
+        const pending: PendingComment = {
+          id: `cm${++writeSeq}`,
+          address,
+          note: note ?? (remove ? `Delete the comment on ${address}` : `Add a comment on ${address}`),
+          previousState,
+          newState: { text: newText },
+        };
+        stageComment?.(pending);
+        return ok(call, {
+          staged: true,
+          address,
+          text: newText,
+          remove,
+          message:
+            "Shown to the user as a proposal awaiting their approval. " +
+            (remove
+              ? "The cell's comment would be deleted."
+              : "A threaded comment would be added to the cell.") +
             " Tell the user what you have proposed and why — do not claim it has been applied.",
         });
       }
