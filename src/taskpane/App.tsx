@@ -6,21 +6,24 @@ import {
 } from "../model/client.js";
 import { SYSTEM_PROMPT } from "../model/tools.js";
 import type { ToolCall, ToolResult } from "../model/tools.js";
-import { createExecutor, type PendingChart, type PendingFormat, type PendingFreezePanes, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite } from "../office/executor.js";
+import { createExecutor, type PendingChart, type PendingFormat, type PendingFreezePanes, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite, type PendingHyperlink } from "../office/executor.js";
 import {
   applyChart,
   applyFormat,
   applyFreezePanes,
+  applyHyperlink,
   applyNote,
   applyWrite,
   excelHost,
   isInExcel,
   revertFormat,
   revertFreezePanes,
+  revertHyperlink,
   revertNote,
   revertWrite,
   type AppliedFormat,
   type AppliedFreezePanes,
+  type AppliedHyperlink,
   type AppliedNote,
   type AppliedWrite,
 } from "../office/excelHost.js";
@@ -145,6 +148,14 @@ type Entry =
       freeze: PendingFreezePanes;
       status: "pending" | "applied" | "reverted" | "rejected";
       applied?: AppliedFreezePanes;
+      error?: string;
+    }
+  | {
+      kind: "hyperlink";
+      id: string;
+      hyperlink: PendingHyperlink;
+      status: "pending" | "applied" | "reverted" | "rejected";
+      applied?: AppliedHyperlink;
       error?: string;
     };
 
@@ -271,6 +282,45 @@ function FreezeCard({ entry, onAccept, onReject, onRevert }: {
       {status === "pending" && (
         <div className="write-actions">
           <button className="btn primary" onClick={onAccept}>{unfreeze ? "Unfreeze" : "Freeze"}</button>
+          <button className="btn ghost" onClick={onReject}>Discard</button>
+        </div>
+      )}
+      {status === "applied" && (
+        <div className="write-actions">
+          <span className="write-state">Applied</span>
+          <button className="btn ghost" onClick={onRevert}>Undo</button>
+        </div>
+      )}
+      {status === "reverted" && <div className="write-state">Reverted</div>}
+      {status === "rejected" && <div className="write-state">Discarded — sheet unchanged</div>}
+    </div>
+  );
+}
+
+/** Preview card for a staged hyperlink proposal. */
+function HyperlinkCard({ entry, onAccept, onReject, onRevert }: {
+  entry: Extract<Entry, { kind: "hyperlink" }>;
+  onAccept: () => void;
+  onReject: () => void;
+  onRevert: () => void;
+}) {
+  const { hyperlink, status } = entry;
+  const removing = hyperlink.newState.url === null;
+  return (
+    <div className={`write-card ${status}`}>
+      <div className="write-head">
+        <span className="write-note">{hyperlink.note}</span>
+        <span className="write-addr">{hyperlink.address}</span>
+      </div>
+      <div className="format-preview">
+        {removing
+          ? "Remove the hyperlink from this cell"
+          : `Link to ${hyperlink.newState.url}${hyperlink.newState.text && hyperlink.newState.text !== hyperlink.newState.url ? ` (shown as “${hyperlink.newState.text}”)` : ""}`}
+      </div>
+      {entry.error && <div className="write-error">{entry.error}</div>}
+      {status === "pending" && (
+        <div className="write-actions">
+          <button className="btn primary" onClick={onAccept}>{removing ? "Remove link" : "Add link"}</button>
           <button className="btn ghost" onClick={onReject}>Discard</button>
         </div>
       )}
@@ -622,6 +672,35 @@ export function App() {
     [patch],
   );
 
+  const acceptHyperlink = useCallback(
+    async (id: string, pending: PendingHyperlink) => {
+      try {
+        const applied = await applyHyperlink(pending);
+        patch(id, (e) => (e.kind === "hyperlink" ? { ...e, status: "applied", applied } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "hyperlink" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
+  const revertHyperlinkEntry = useCallback(
+    async (id: string, applied?: AppliedHyperlink) => {
+      if (!applied) return;
+      try {
+        await revertHyperlink(applied);
+        patch(id, (e) => (e.kind === "hyperlink" ? { ...e, status: "reverted" } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "hyperlink" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
   const revert = useCallback(
     async (id: string, applied?: AppliedWrite) => {
       if (!applied) return;
@@ -765,6 +844,7 @@ export function App() {
         stageSheetDelete: (del) => push({ kind: "sheet-delete", id: nextId(), del, status: "pending" }),
         stageNote: (note) => push({ kind: "note", id: nextId(), note, status: "pending" }),
         stageFreezePanes: (freeze) => push({ kind: "freeze", id: nextId(), freeze, status: "pending" }),
+        stageHyperlink: (hyperlink) => push({ kind: "hyperlink", id: nextId(), hyperlink, status: "pending" }),
       });
 
       convo.current = trimHistory([...convo.current, { role: "user", content: prompt }]);
@@ -1068,6 +1148,16 @@ export function App() {
                   onAccept={() => void acceptFreeze(e.id, e.freeze)}
                   onReject={() => patch(e.id, (x) => (x.kind === "freeze" ? { ...x, status: "rejected" } : x))}
                   onRevert={() => void revertFreezeEntry(e.id, e.applied)}
+                />
+              );
+            case "hyperlink":
+              return (
+                <HyperlinkCard
+                  key={e.id}
+                  entry={e}
+                  onAccept={() => void acceptHyperlink(e.id, e.hyperlink)}
+                  onReject={() => patch(e.id, (x) => (x.kind === "hyperlink" ? { ...x, status: "rejected" } : x))}
+                  onRevert={() => void revertHyperlinkEntry(e.id, e.applied)}
                 />
               );
             case "error":

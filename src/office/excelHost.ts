@@ -23,10 +23,12 @@ import type {
   PendingChart,
   PendingFormat,
   PendingFreezePanes,
+  PendingHyperlink,
   PendingNote,
   PendingWrite,
   NotesReadResult,
   FreezeState,
+  HyperlinkState,
   RawSheetContext,
   ReadResult,
 } from "./executor.js";
@@ -57,6 +59,8 @@ interface RangeLike extends Loadable {
   formulas: Array<Array<string | number | null>>;
   /** Plain-text note/comment on the range; null/empty when the cell has none. */
   comment?: string | null;
+  /** Hyperlink on the range; null when the cell has none. */
+  hyperlink?: { address?: string; textToDisplay?: string | null } | null;
   isNullObject?: boolean;
   getIntersectionOrNullObject(other: RangeLike): RangeLike;
   format: RangeFormatLike;
@@ -367,7 +371,25 @@ export const excelHost: Host = {
       (sheet as any).delete();
       await ctx.sync();
     });
-  }
+  },
+
+  async getHyperlink(address: string): Promise<HyperlinkState | null> {
+    return getHyperlink(address);
+  },
+  applyHyperlink,
+  revertHyperlink,
+  getFreezePanes: getFreezeState,
+  async setFreezePanes(frozenRows: number, frozenColumns: number): Promise<void> {
+    await excelOrThrow().run(async (ctx) => {
+      const sheet = ctx.workbook.worksheets.getActiveWorksheet();
+      if (frozenRows === 0 && frozenColumns === 0) {
+        sheet.freezePanes.unfreeze();
+      } else {
+        sheet.freezePanes.freezeAt(freezeAnchor(frozenRows, frozenColumns));
+      }
+      await ctx.sync();
+    });
+  },
 };
 
 /** What the user can put back if they change their mind. */
@@ -452,7 +474,70 @@ export async function revertNote(applied: AppliedNote): Promise<void> {
     await ctx.sync();
   });
 }
+export interface AppliedHyperlink {
+  address: string;
+  /** The hyperlink state before we changed it. */
+  previousState: HyperlinkState;
+}
+/** Read the current hyperlink state of a cell (null when it has none). */
+export async function getHyperlink(address: string): Promise<HyperlinkState | null> {
+  return excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, address);
+    const range = sheet.getRange(rangeAddress);
+    range.load("hyperlink");
+    await ctx.sync();
+    const link = range.hyperlink;
+    if (!link || !link.address) return null;
+    return {
+      url: link.address,
+      text: link.textToDisplay ?? null,
+    };
+  });
+}
 
+/**
+ * Set a cell's hyperlink, after the user accepted the proposal. Assigning a
+ * { address, textToDisplay } object replaces any existing link; assigning null
+ * removes it, which is what undo does when there was none before.
+ */
+export async function applyHyperlink(pending: PendingHyperlink): Promise<AppliedHyperlink> {
+  return excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, pending.address);
+    const range = sheet.getRange(rangeAddress);
+    range.load("hyperlink");
+    await ctx.sync();
+    const prior: HyperlinkState = range.hyperlink?.address
+      ? { url: range.hyperlink.address, text: range.hyperlink.textToDisplay ?? null }
+      : { url: null, text: null };
+    if (pending.newState.url !== null) {
+      range.hyperlink = {
+        address: pending.newState.url,
+        textToDisplay: pending.newState.text ?? pending.newState.url,
+      };
+    } else {
+      range.hyperlink = null;
+    }
+    await ctx.sync();
+    return { address: range.address, previousState: prior };
+  });
+}
+
+/** Put a cell hyperlink back the way it was. */
+export async function revertHyperlink(applied: AppliedHyperlink): Promise<void> {
+  await excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, applied.address);
+    const range = sheet.getRange(rangeAddress);
+    if (applied.previousState.url !== null) {
+      range.hyperlink = {
+        address: applied.previousState.url,
+        textToDisplay: applied.previousState.text ?? applied.previousState.url,
+      };
+    } else {
+      range.hyperlink = null;
+    }
+    await ctx.sync();
+  });
+}
 /** Everything needed to put a freeze/unfreeze panes proposal back. */
 export interface AppliedFreezePanes {
   address: string;

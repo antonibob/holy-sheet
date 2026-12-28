@@ -41,6 +41,16 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-27 Hyperlink parity increment (general gap beyond the 11 items):
+  staged propose_hyperlink tool (set/remove a single cell hyperlink, optional
+  display text, previous link captured for undo; Office.js range.hyperlink
+  channel, undo-safe PendingWrite approval flow, HyperlinkCard, step label,
+  system-prompt bullet), 11 new tests. Branch auto/hyperlink. Built by nemotron
+  (session cut off mid-work) and finished by the orchestrator: escaped-quote
+  corruption in test file + duplicated tool schema + url/text instead of
+  range.hyperlink + missing App.tsx wiring + excelHost Host object lacked
+  getFreezePanes/setFreezePanes for the merged freeze tool (runtime capability
+  check would always fail) — all fixed. 274/274 vitest + typecheck clean.
 - 2026-12-24 Clear contents parity increment (general gap beyond the 11 items):
   staged propose_clear_range tool (contents-only clear — values/formulas
   emptied via the value channel so formatting and notes survive; undo-safe

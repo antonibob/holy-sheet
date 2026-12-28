@@ -76,6 +76,12 @@ export interface Host {
   getFreezePanes?(): Promise<FreezeState>;
   /** Applies a freeze state (0/0 unfreezes). Optional: hosts without pane support fail gracefully. */
   setFreezePanes?(frozenRows: number, frozenColumns: number): Promise<void>;
+  /** Reads the hyperlink of a cell. Optional: hosts without hyperlink support fail gracefully. */
+  getHyperlink?(address: string): Promise<HyperlinkState | null>;
+  /** Applies a hyperlink state (url/text or null to remove). Optional: hosts without hyperlink support fail gracefully. */
+  applyHyperlink?(pending: PendingHyperlink): Promise<AppliedHyperlink>;
+  /** Revert an applied hyperlink. */
+  revertHyperlink?(applied: AppliedHyperlink): Promise<void>;
 }
 
 /** A change awaiting the user's yes/no. Never applied by the executor. */
@@ -243,6 +249,33 @@ export function revertNoteInStore(applied: { address: string; prior: string | nu
   else store.set(applied.address, applied.prior);
 }
 
+/** The state of a cell's hyperlink: URL and display text. */
+export interface HyperlinkState {
+  /** The URL string, or null when no hyperlink. */
+  url: string | null;
+  /** The display text, or null when the URL is shown as-is. */
+  text: string | null;
+}
+
+/** A cell hyperlink awaiting the user's yes/no. Never applied by the executor. */
+export interface PendingHyperlink {
+  id: string;
+  address: string;
+  /** One short line telling the user what this change does, shown above the proposal. */
+  note: string;
+  /** The hyperlink state before the change (for undo). */
+  previousState: HyperlinkState;
+  /** The hyperlink state after the change. */
+  newState: HyperlinkState;
+}
+
+/** Everything needed to put a cell hyperlink back. */
+export interface AppliedHyperlink {
+  address: string;
+  /** The hyperlink state before we changed it. */
+  previousState: HyperlinkState;
+}
+
 export interface ExecutorDeps {
   host: Host;
   /** Shows the user a diff; returns what the model is told. */
@@ -259,6 +292,7 @@ export interface ExecutorDeps {
   stageNote?: (note: PendingNote) => void;
   /** Shows the user a freeze/unfreeze-panes proposal. */
   stageFreezePanes?: (freeze: PendingFreezePanes) => void;
+  stageHyperlink?: (hyperlink: PendingHyperlink) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -543,7 +577,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes, stageHyperlink } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -986,6 +1020,50 @@ export function createExecutor(deps: ExecutorDeps) {
           frozenColumns,
           message:
             `Shown to the user as a proposal awaiting their approval. ${unfreeze ? "All frozen panes would be removed." : `${frozenRows} row(s) and ${frozenColumns} column(s) would be frozen.`} Tell the user what you have proposed and why — do not claim it has been applied.`,
+        });
+      }
+      case "propose_hyperlink": {
+        const address = str(call.args, "address");
+        const url = str(call.args, "url");
+        const text = str(call.args, "text");
+        const remove = call.args.remove === true;
+        const note = str(call.args, "note");
+        if (!address) {
+          return fail(call, "propose_hyperlink needs an `address`, e.g. \"B2\" or \"Sheet2!B2\".");
+        }
+        const bare = address.includes("!") ? address.slice(address.indexOf("!") + 1) : address;
+        if (bare.includes(":")) {
+          return fail(call, "propose_hyperlink works on ONE cell only; drop the range and name the cell, e.g. \"B2\".");
+        }
+        if (!remove && !url) {
+          return fail(call, "propose_hyperlink needs the `url` to set unless `remove` is true.");
+        }
+        if (!host.getHyperlink || !host.applyHyperlink || !host.revertHyperlink) {
+          return fail(call, "This host does not support hyperlinks.");
+        }
+        const previousState = await host.getHyperlink?.(address) ?? { url: null, text: null };
+        const newUrl = remove ? null : url;
+        const newText = remove ? null : (text ?? url);
+        const pending: PendingHyperlink = {
+          id: `h${++writeSeq}`,
+          address,
+          note: note ?? (remove ? `Remove hyperlink from ${address}` : `Set hyperlink to ${url}`),
+          previousState,
+          newState: { url: newUrl, text: newText },
+        };
+        stageHyperlink?.(pending);
+        return ok(call, {
+          staged: true,
+          address,
+          url: newUrl,
+          text: newText,
+          remove,
+          message:
+            "Shown to the user as a proposal awaiting their approval. " +
+            (remove
+              ? "Hyperlink would be removed."
+              : `Hyperlink would be set to ${newUrl} with display text ${newText ?? "(same as URL)"}.`) +
+            " Tell the user what you have proposed and why — do not claim it has been applied.",
         });
       }
       case "propose_insert_rows": {

@@ -576,6 +576,40 @@ export const TOOLS: ToolSchema[] = [
         required: ["action", "name"],
         additionalProperties: false,
       },
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "propose_hyperlink",
+      description: "Stage setting or removing a hyperlink on ONE cell for the user to review. This does NOT modify the sheet — the user accepts or rejects the proposal. Setting a hyperlink where one exists replaces it; the previous hyperlink is kept for undo. Removing a hyperlink deletes it.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: {
+            type: "string",
+            description: "A single cell, e.g. \"B2\" or \"Sheet2!B2\". Ranges are rejected.",
+          },
+          url: {
+            type: "string",
+            description: "The URL to set. Required unless remove is true.",
+          },
+          text: {
+            type: "string",
+            description: "Optional display text; defaults to the URL.",
+          },
+          remove: {
+            type: "boolean",
+            description: "Set true to remove an existing hyperlink from the cell.",
+          },
+          note: {
+            type: "string",
+            description: "One short line telling the user what this change does, shown above the proposal.",
+          },
+        },
+        required: ["address"],
+        additionalProperties: false,
+      },
     },
   }
 ];
@@ -591,6 +625,7 @@ How you work:
 - To reorder rows (sort by a column), propose sort_range — it stages a before/after diff the user approves; never claim a sort is applied. To add or remove whole rows, propose propose_insert_rows / propose_delete_rows the same way (never claim rows were inserted or deleted). To add or remove whole columns, propose propose_insert_columns / propose_delete_columns the same way (never claim columns were inserted or deleted).
 - To empty a range's contents (values and formulas), propose propose_clear_range — it stages a before/after diff the user approves; formatting and notes survive, only the typed contents go. Never claim cells were cleared.
 - To freeze or unfreeze panes (keep headers visible while scrolling), propose propose_freeze_panes — it stages a proposal the user approves; freezing at "B2" locks row 1 and column A, and unfreeze: true removes frozen panes. Never claim panes are frozen or unfrozen.
+- To set or remove a hyperlink on a cell, propose propose_hyperlink — it stages a proposal the user approves; setting a hyperlink where one exists replaces it; the previous hyperlink is kept for undo. Never claim the hyperlink is set or removed.
 - You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
 - For formatting, use propose_format (colours, bold/italic, number formats, conditional rules like red-for-negatives) rather than describing what the user should format by hand.
 - To annotate a cell, propose a note with propose_note (one cell, plain text) — say you have proposed it, never that you have added it. Use read_notes to see notes already on the sheet.
