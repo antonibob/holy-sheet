@@ -581,6 +581,36 @@ export const TOOLS: ToolSchema[] = [
   {
     type: "function",
     function: {
+      name: "propose_comment",
+      description: "Stage adding or deleting a threaded cell comment on ONE cell for the user to review. This does NOT modify the sheet — the user accepts or rejects the proposal. Adding a comment where one exists replaces its text; the old text is kept for undo.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: {
+            type: "string",
+            description: "A single cell, e.g. \"B2\" or \"Sheet2!B2\". Ranges are rejected.",
+          },
+          text: {
+            type: "string",
+            description: "The comment's plain text. Required unless remove is true.",
+          },
+          remove: {
+            type: "boolean",
+            description: "Set true to delete the cell's existing comment.",
+          },
+          note: {
+            type: "string",
+            description: "One short line telling the user what this change does, shown above the proposal.",
+          },
+        },
+        required: ["address"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "propose_hyperlink",
       description: "Stage setting or removing a hyperlink on ONE cell for the user to review. This does NOT modify the sheet — the user accepts or rejects the proposal. Setting a hyperlink where one exists replaces it; the previous hyperlink is kept for undo. Removing a hyperlink deletes it.",
       parameters: {
@@ -628,7 +658,7 @@ How you work:
 - To set or remove a hyperlink on a cell, propose propose_hyperlink — it stages a proposal the user approves; setting a hyperlink where one exists replaces it; the previous hyperlink is kept for undo. Never claim the hyperlink is set or removed.
 - You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
 - For formatting, use propose_format (colours, bold/italic, number formats, conditional rules like red-for-negatives) rather than describing what the user should format by hand.
-- To annotate a cell, propose a note with propose_note (one cell, plain text) — say you have proposed it, never that you have added it. Use read_notes to see notes already on the sheet.
+- To annotate a cell, propose a note with propose_note (one cell, plain text) — say you have proposed it, never that you have added it. Use read_notes to see notes already on the sheet. For a threaded comment on a cell, propose propose_comment the same way (remove: true deletes the cell's comment) — never claim the comment was added or deleted.
 - Chain tools when it helps: inspect, then read, then reconcile. You may call several before replying.
 - Formulas beat pasted numbers: when a result belongs in a cell, propose a live formula (e.g. "=SUMIF(A:A,\"x\",C:C)") with propose_write rather than a hardcoded total — the sheet must keep recalculating. Use read_formulas when you need to see how existing cells are computed.
 

@@ -29,9 +29,15 @@ import type {
   NotesReadResult,
   FreezeState,
   HyperlinkState,
+  CommentState,
+  PendingComment,
+  AppliedComment,
   RawSheetContext,
   ReadResult,
 } from "./executor.js";
+
+// Re-exported so App.tsx can name the applied-comment type alongside its peers.
+export type { AppliedComment };
 
 interface Loadable {
   load(props: string): void;
@@ -61,6 +67,8 @@ interface RangeLike extends Loadable {
   comment?: string | null;
   /** Hyperlink on the range; null when the cell has none. */
   hyperlink?: { address?: string; textToDisplay?: string | null } | null;
+  /** Threaded comments anchored to the range (Office.js comment channel). */
+  comments?: CommentCollectionLike;
   isNullObject?: boolean;
   getIntersectionOrNullObject(other: RangeLike): RangeLike;
   format: RangeFormatLike;
@@ -68,6 +76,17 @@ interface RangeLike extends Loadable {
     add(...args: unknown[]): ConditionalFormatLike;
     getItem(id: string): ConditionalFormatLike;
   };
+}
+
+interface CommentLike extends Loadable {
+  /** The comment's plain text (settable — replaces the whole comment text). */
+  content: string;
+  delete(): void;
+}
+
+interface CommentCollectionLike extends Loadable {
+  items: CommentLike[];
+  add(text: string, author?: string, date?: Date): CommentLike;
 }
 
 interface SheetLike extends Loadable {
@@ -378,6 +397,9 @@ export const excelHost: Host = {
   },
   applyHyperlink,
   revertHyperlink,
+  getComment,
+  applyComment,
+  revertComment,
   getFreezePanes: getFreezeState,
   async setFreezePanes(frozenRows: number, frozenColumns: number): Promise<void> {
     await excelOrThrow().run(async (ctx) => {
@@ -538,6 +560,81 @@ export async function revertHyperlink(applied: AppliedHyperlink): Promise<void> 
     await ctx.sync();
   });
 }
+
+/**
+ * The comments anchored to a single cell. A cell can host more than one
+ * threaded comment in the API's eyes; we only ever manage one, so anything
+ * beyond the first is refused rather than silently clobbered.
+ */
+async function cellComments(
+  ctx: ContextLike,
+  address: string,
+): Promise<{ rangeAddress: string; comments: CommentCollectionLike; first: CommentLike | null }> {
+  const { sheet, rangeAddress } = await resolveSheet(ctx, address);
+  const range = sheet.getRange(rangeAddress);
+  const comments = range.comments;
+  if (!comments) throw new Error("This host does not expose cell comments.");
+  comments.load("items/content");
+  await ctx.sync();
+  return { rangeAddress, comments, first: comments.items[0] ?? null };
+}
+
+/** Read the current threaded comment on a cell (null when it has none). */
+export async function getComment(address: string): Promise<CommentState | null> {
+  return excelOrThrow().run(async (ctx) => {
+    const { comments, first } = await cellComments(ctx, address);
+    if (comments.items.length > 1) {
+      throw new Error("That cell has more than one threaded comment; this tool only manages one.");
+    }
+    if (!first) return null;
+    const text = typeof first.content === "string" ? first.content : "";
+    return { text: text.trim() !== "" ? text : null };
+  });
+}
+
+/**
+ * Add, replace or delete a cell's threaded comment, after the user accepted
+ * the proposal. Replacing assigns the comment's content; undo restores the
+ * captured text or deletes a comment that did not exist before.
+ */
+export async function applyComment(pending: PendingComment): Promise<AppliedComment> {
+  return excelOrThrow().run(async (ctx) => {
+    const { comments, first } = await cellComments(ctx, pending.address);
+    if (comments.items.length > 1) {
+      throw new Error("That cell has more than one threaded comment; this tool only manages one.");
+    }
+    const prior: CommentState =
+      first && typeof first.content === "string" && first.content.trim() !== ""
+        ? { text: first.content }
+        : { text: null };
+    if (pending.newState.text !== null) {
+      if (first) first.content = pending.newState.text;
+      else comments.add(pending.newState.text);
+    } else {
+      first?.delete();
+    }
+    await ctx.sync();
+    return { address: pending.address, previousState: prior };
+  });
+}
+
+/** Put a cell's threaded comment back the way it was. */
+export async function revertComment(applied: AppliedComment): Promise<void> {
+  await excelOrThrow().run(async (ctx) => {
+    const { comments, first } = await cellComments(ctx, applied.address);
+    if (comments.items.length > 1) {
+      throw new Error("That cell has more than one threaded comment; this tool only manages one.");
+    }
+    if (applied.previousState.text !== null) {
+      if (first) first.content = applied.previousState.text;
+      else comments.add(applied.previousState.text);
+    } else {
+      first?.delete();
+    }
+    await ctx.sync();
+  });
+}
+
 /** Everything needed to put a freeze/unfreeze panes proposal back. */
 export interface AppliedFreezePanes {
   address: string;

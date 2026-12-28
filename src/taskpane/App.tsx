@@ -6,9 +6,10 @@ import {
 } from "../model/client.js";
 import { SYSTEM_PROMPT } from "../model/tools.js";
 import type { ToolCall, ToolResult } from "../model/tools.js";
-import { createExecutor, type PendingChart, type PendingFormat, type PendingFreezePanes, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite, type PendingHyperlink } from "../office/executor.js";
+import { createExecutor, type PendingChart, type PendingFormat, type PendingFreezePanes, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite, type PendingHyperlink, type PendingComment } from "../office/executor.js";
 import {
   applyChart,
+  applyComment,
   applyFormat,
   applyFreezePanes,
   applyHyperlink,
@@ -21,11 +22,13 @@ import {
   revertHyperlink,
   revertNote,
   revertWrite,
+  revertComment,
   type AppliedFormat,
   type AppliedFreezePanes,
   type AppliedHyperlink,
   type AppliedNote,
   type AppliedWrite,
+  type AppliedComment,
 } from "../office/excelHost.js";
 import { runAgent, trimHistory, type AgentEvent } from "./agent.js";
 import { restoreConversation, serializeConversation, trimToLastUserExchange, truncateToUserTurn } from "./history.js";
@@ -156,6 +159,14 @@ type Entry =
       hyperlink: PendingHyperlink;
       status: "pending" | "applied" | "reverted" | "rejected";
       applied?: AppliedHyperlink;
+      error?: string;
+    }
+  | {
+      kind: "comment";
+      id: string;
+      comment: PendingComment;
+      status: "pending" | "applied" | "reverted" | "rejected";
+      applied?: AppliedComment;
       error?: string;
     };
 
@@ -321,6 +332,43 @@ function HyperlinkCard({ entry, onAccept, onReject, onRevert }: {
       {status === "pending" && (
         <div className="write-actions">
           <button className="btn primary" onClick={onAccept}>{removing ? "Remove link" : "Add link"}</button>
+          <button className="btn ghost" onClick={onReject}>Discard</button>
+        </div>
+      )}
+      {status === "applied" && (
+        <div className="write-actions">
+          <span className="write-state">Applied</span>
+          <button className="btn ghost" onClick={onRevert}>Undo</button>
+        </div>
+      )}
+      {status === "reverted" && <div className="write-state">Reverted</div>}
+      {status === "rejected" && <div className="write-state">Discarded — sheet unchanged</div>}
+    </div>
+  );
+}
+
+/** Preview card for a staged cell-comment proposal. */
+function CommentCard({ entry, onAccept, onReject, onRevert }: {
+  entry: Extract<Entry, { kind: "comment" }>;
+  onAccept: () => void;
+  onReject: () => void;
+  onRevert: () => void;
+}) {
+  const { comment, status } = entry;
+  const deleting = comment.newState.text === null;
+  return (
+    <div className={`write-card ${status}`}>
+      <div className="write-head">
+        <span className="write-note">{comment.note}</span>
+        <span className="write-addr">{comment.address}</span>
+      </div>
+      <div className="format-preview">
+        {deleting ? "Delete the comment on this cell" : comment.newState.text}
+      </div>
+      {entry.error && <div className="write-error">{entry.error}</div>}
+      {status === "pending" && (
+        <div className="write-actions">
+          <button className="btn primary" onClick={onAccept}>{deleting ? "Delete comment" : "Add comment"}</button>
           <button className="btn ghost" onClick={onReject}>Discard</button>
         </div>
       )}
@@ -701,6 +749,35 @@ export function App() {
     [patch],
   );
 
+  const acceptComment = useCallback(
+    async (id: string, pending: PendingComment) => {
+      try {
+        const applied = await applyComment(pending);
+        patch(id, (e) => (e.kind === "comment" ? { ...e, status: "applied", applied } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "comment" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
+  const revertCommentEntry = useCallback(
+    async (id: string, applied?: AppliedComment) => {
+      if (!applied) return;
+      try {
+        await revertComment(applied);
+        patch(id, (e) => (e.kind === "comment" ? { ...e, status: "reverted" } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "comment" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
   const revert = useCallback(
     async (id: string, applied?: AppliedWrite) => {
       if (!applied) return;
@@ -845,6 +922,7 @@ export function App() {
         stageNote: (note) => push({ kind: "note", id: nextId(), note, status: "pending" }),
         stageFreezePanes: (freeze) => push({ kind: "freeze", id: nextId(), freeze, status: "pending" }),
         stageHyperlink: (hyperlink) => push({ kind: "hyperlink", id: nextId(), hyperlink, status: "pending" }),
+        stageComment: (comment) => push({ kind: "comment", id: nextId(), comment, status: "pending" }),
       });
 
       convo.current = trimHistory([...convo.current, { role: "user", content: prompt }]);
@@ -1158,6 +1236,16 @@ export function App() {
                   onAccept={() => void acceptHyperlink(e.id, e.hyperlink)}
                   onReject={() => patch(e.id, (x) => (x.kind === "hyperlink" ? { ...x, status: "rejected" } : x))}
                   onRevert={() => void revertHyperlinkEntry(e.id, e.applied)}
+                />
+              );
+            case "comment":
+              return (
+                <CommentCard
+                  key={e.id}
+                  entry={e}
+                  onAccept={() => void acceptComment(e.id, e.comment)}
+                  onReject={() => patch(e.id, (x) => (x.kind === "comment" ? { ...x, status: "rejected" } : x))}
+                  onRevert={() => void revertCommentEntry(e.id, e.applied)}
                 />
               );
             case "error":
