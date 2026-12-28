@@ -41,6 +41,16 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-28 Cell comments parity increment (general gap beyond the 11 items):
+  staged propose_comment tool (add/replace/delete a threaded comment on ONE
+  cell via the Office.js comments channel, undo-safe PendingWrite approval
+  flow capturing prior comment text, >1-comment cells refused rather than
+  clobbered, CommentCard, step label, system-prompt bullet), 12 new tests.
+  PR #41 (auto/hyperlink, built last cycle by nemotron + orchestrator) merged
+  first this run — 274/274 verified pre-merge. Then PR #42 (branch
+  auto/cell-comments) built by nemotron, verified by orchestrator: diff
+  reviewed (staged-pattern only, no recon code), 286/286 vitest + tsc clean on
+  the branch and again on main after merge. Merged 2026-12-28.
 - 2026-12-27 Hyperlink parity increment (general gap beyond the 11 items):
   staged propose_hyperlink tool (set/remove a single cell hyperlink, optional
   display text, previous link captured for undo; Office.js range.hyperlink
