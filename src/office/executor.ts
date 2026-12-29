@@ -1140,7 +1140,76 @@ export function createExecutor(deps: ExecutorDeps) {
             " Tell the user what you have proposed and why — do not claim it has been applied.",
         });
       }
-      case "propose_insert_rows": {
+      case "propose_merge_range": {
+        const address = str(call.args, "address");
+        const modeStr = str(call.args, "mode");
+        const note = str(call.args, "note");
+        if (!address) {
+          return fail(call, "propose_merge_range needs an `address`, e.g. \"B2:D4\" or \"Sheet2!B2:D4\".");
+        }
+        if (!modeStr || !(modeStr === "merge" || modeStr === "unmerge")) {
+          return fail(call, "propose_merge_range needs `mode` set to either \"merge\" or \"unmerge\"");
+        }
+        const mode = modeStr as "merge" | "unmerge";
+        const res = await host.readRange(address, ABSOLUTE_MAX_ROWS);
+        if (res.truncated) {
+          return fail(call, `Range has ${res.totalRows} rows, past the ${ABSOLUTE_MAX_ROWS}-row ceiling. Narrow the address.`);
+        }
+        const width = Math.max(0, ...res.values.map((r) => r.length));
+        const height = res.values.length;
+        if (height === 0) {
+          return fail(call, "Cannot merge/unmerge an empty range.");
+        }
+        // For merge, check that all cells outside the top-left are empty
+        if (mode === "merge") {
+          for (let r = 0; r < height; r++) {
+            for (let c = 0; c < width; c++) {
+              if (r === 0 && c === 0) continue; // top-left cell is allowed to have content
+              const cell = res.values[r][c];
+              if (cell !== null && cell !== undefined && cell !== "") {
+                return fail(call, "Merge would overwrite non‑empty cells outside the top‑left cell. Unmerge those cells or choose a smaller range.");
+              }
+            }
+          }
+        }
+        // Compute the resulting values after merge/unmerge
+        const afterValues = res.values.map((row) => [...row]); // deep copy
+        if (mode === "merge") {
+          const topLeft = res.values[0][0];
+          // Set all cells to null except top-left gets the topLeft value
+          for (let r = 0; r < height; r++) {
+            for (let c = 0; c < width; c++) {
+              if (r === 0 && c === 0) {
+                afterValues[r][c] = topLeft;
+              } else {
+                afterValues[r][c] = null;
+              }
+            }
+          }
+        } else if (mode === "unmerge") {
+          // Unmerge: set all cells to the top-left value (the merged cell's value)
+          const topLeft = res.values[0][0];
+          for (let r = 0; r < height; r++) {
+            for (let c = 0; c < width; c++) {
+              afterValues[r][c] = topLeft;
+            }
+          }
+        }
+        const pending: PendingWrite = {
+          id: `w${++writeSeq}`,
+          address,
+          note: note ?? (mode === "merge" ? `Merge ${address}` : `Unmerge ${address}`),
+          values: afterValues,
+          before: res.values,
+        };
+        stageWrite(pending);
+        return ok(call, {
+          staged: true,
+          address,
+          message:
+            `Shown to the user as a before/after diff awaiting their approval. ${mode === "merge" ? "Merging" : "Unmerging"} the range into a single cell (top‑left). Tell the user what you have proposed and why — do not claim it has been applied.`,
+        });
+      }      case "propose_insert_rows": {
         const address = str(call.args, "address");
         const atRow = int(call.args, "atRow");
         const count = int(call.args, "count") ?? 1;
