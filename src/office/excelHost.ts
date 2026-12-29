@@ -32,6 +32,9 @@ import type {
   CommentState,
   PendingComment,
   AppliedComment,
+  MergeState,
+  PendingMerge,
+  AppliedMerge,
   RawSheetContext,
   ReadResult,
 } from "./executor.js";
@@ -41,6 +44,10 @@ export type { AppliedComment };
 
 interface Loadable {
   load(props: string): void;
+}
+
+interface RangeCollectionLike extends Loadable {
+  areaCount: number;
 }
 
 interface RangeFormatLike {
@@ -71,6 +78,12 @@ interface RangeLike extends Loadable {
   comments?: CommentCollectionLike;
   isNullObject?: boolean;
   getIntersectionOrNullObject(other: RangeLike): RangeLike;
+  /** Merged areas intersecting the range; null when the range has none (Office.js). */
+  getMergedAreasOrNull?(): RangeCollectionLike | null;
+  /** Merge the range into its top-left cell (pass null for a full merge). */
+  merge?(across?: boolean | null): void;
+  /** Split a merged area back into individual cells. */
+  unmerge?(): void;
   format: RangeFormatLike;
   conditionalFormats: {
     add(...args: unknown[]): ConditionalFormatLike;
@@ -400,6 +413,9 @@ export const excelHost: Host = {
   getComment,
   applyComment,
   revertComment,
+  getMergeState,
+  applyMerge,
+  revertMerge,
   getFreezePanes: getFreezeState,
   async setFreezePanes(frozenRows: number, frozenColumns: number): Promise<void> {
     await excelOrThrow().run(async (ctx) => {
@@ -493,6 +509,54 @@ export async function revertNote(applied: AppliedNote): Promise<void> {
   await excelOrThrow().run(async (ctx) => {
     const { sheet, rangeAddress } = await resolveSheet(ctx, applied.address);
     sheet.getRange(rangeAddress).comment = applied.prior ?? "";
+    await ctx.sync();
+  });
+}
+// Re-exported so App.tsx can name the applied-merge type alongside its peers.
+export type { AppliedMerge };
+
+/** Read whether a range currently sits inside one merged area. */
+export async function getMergeState(address: string): Promise<MergeState> {
+  return excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, address);
+    const range = sheet.getRange(rangeAddress);
+    const mergedAreas = range.getMergedAreasOrNull?.() ?? null;
+    if (mergedAreas) mergedAreas.load("areaCount");
+    await ctx.sync();
+    return { merged: !!mergedAreas && mergedAreas.areaCount > 0 };
+  });
+}
+
+/**
+ * Merge or unmerge a range, after the user accepted the proposal. merge()
+ * combines the whole range into the top-left cell (Excel blanks the rest);
+ * unmerge() splits a merged area back into individual cells.
+ */
+export async function applyMerge(pending: PendingMerge): Promise<AppliedMerge> {
+  const previousState = await getMergeState(pending.address);
+  await excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, pending.address);
+    const range = sheet.getRange(rangeAddress);
+    if (pending.mode === "merge") {
+      range.merge!(null);
+    } else {
+      range.unmerge!();
+    }
+    await ctx.sync();
+  });
+  return { address: pending.address, previousState };
+}
+
+/** Put a range's merge state back the way it was. */
+export async function revertMerge(applied: AppliedMerge): Promise<void> {
+  await excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, applied.address);
+    const range = sheet.getRange(rangeAddress);
+    if (applied.previousState.merged) {
+      range.merge!(null);
+    } else {
+      range.unmerge!();
+    }
     await ctx.sync();
   });
 }

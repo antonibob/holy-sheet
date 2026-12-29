@@ -88,6 +88,12 @@ export interface Host {
   applyComment?(pending: PendingComment): Promise<AppliedComment>;
   /** Revert an applied comment. */
   revertComment?(applied: AppliedComment): Promise<void>;
+  /** Reads whether a range is currently merged. Optional: hosts without merge support fail gracefully. */
+  getMergeState?(address: string): Promise<MergeState>;
+  /** Applies a merge/unmerge. Optional: hosts without merge support fail gracefully. */
+  applyMerge?(pending: PendingMerge): Promise<AppliedMerge>;
+  /** Revert an applied merge/unmerge. */
+  revertMerge?(applied: AppliedMerge): Promise<void>;
 }
 
 /** A change awaiting the user's yes/no. Never applied by the executor. */
@@ -307,6 +313,30 @@ export interface AppliedComment {
   previousState: CommentState;
 }
 
+/** The merge state of a range: whether it is currently a single merged area. */
+export interface MergeState {
+  /** True when the whole range sits inside one merged area. */
+  merged: boolean;
+}
+
+/** A merge/unmerge proposal awaiting the user's yes/no. Never applied by the executor. */
+export interface PendingMerge {
+  id: string;
+  address: string;
+  /** One short line telling the user what this change does, shown above the proposal. */
+  note: string;
+  mode: "merge" | "unmerge";
+  /** The merge state before the change (for undo). */
+  previousState: MergeState;
+}
+
+/** Everything needed to put a range's merge state back. */
+export interface AppliedMerge {
+  address: string;
+  /** The merge state before we changed it. */
+  previousState: MergeState;
+}
+
 export interface ExecutorDeps {
   host: Host;
   /** Shows the user a diff; returns what the model is told. */
@@ -326,6 +356,8 @@ export interface ExecutorDeps {
   stageHyperlink?: (hyperlink: PendingHyperlink) => void;
   /** Shows the user a cell-comment proposal. */
   stageComment?: (comment: PendingComment) => void;
+  /** Shows the user a merge/unmerge proposal. */
+  stageMerge?: (merge: PendingMerge) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -610,7 +642,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes, stageHyperlink, stageComment } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes, stageHyperlink, stageComment, stageMerge } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -1147,69 +1179,48 @@ export function createExecutor(deps: ExecutorDeps) {
         if (!address) {
           return fail(call, "propose_merge_range needs an `address`, e.g. \"B2:D4\" or \"Sheet2!B2:D4\".");
         }
-        if (!modeStr || !(modeStr === "merge" || modeStr === "unmerge")) {
-          return fail(call, "propose_merge_range needs `mode` set to either \"merge\" or \"unmerge\"");
+        if (modeStr !== "merge" && modeStr !== "unmerge") {
+          return fail(call, "propose_merge_range needs `mode` set to \"merge\" or \"unmerge\".");
         }
-        const mode = modeStr as "merge" | "unmerge";
-        const res = await host.readRange(address, ABSOLUTE_MAX_ROWS);
-        if (res.truncated) {
-          return fail(call, `Range has ${res.totalRows} rows, past the ${ABSOLUTE_MAX_ROWS}-row ceiling. Narrow the address.`);
+        const mode = modeStr;
+        if (!host.getMergeState || !host.applyMerge || !host.revertMerge) {
+          return fail(call, "This host does not support merge/unmerge.");
         }
-        const width = Math.max(0, ...res.values.map((r) => r.length));
-        const height = res.values.length;
-        if (height === 0) {
-          return fail(call, "Cannot merge/unmerge an empty range.");
-        }
-        // For merge, check that all cells outside the top-left are empty
         if (mode === "merge") {
-          for (let r = 0; r < height; r++) {
+          const res = await host.readRange(address, ABSOLUTE_MAX_ROWS);
+          if (res.truncated) {
+            return fail(call, `Range has ${res.totalRows} rows, past the ${ABSOLUTE_MAX_ROWS}-row ceiling. Narrow the address.`);
+          }
+          const width = Math.max(0, ...res.values.map((r) => r.length));
+          for (let r = 0; r < res.values.length; r++) {
             for (let c = 0; c < width; c++) {
-              if (r === 0 && c === 0) continue; // top-left cell is allowed to have content
-              const cell = res.values[r][c];
+              if (r === 0 && c === 0) continue; // top-left keeps its value
+              const cell = res.values[r]?.[c];
               if (cell !== null && cell !== undefined && cell !== "") {
-                return fail(call, "Merge would overwrite non‑empty cells outside the top‑left cell. Unmerge those cells or choose a smaller range.");
+                return fail(call, "Merge would discard non-empty cells outside the top-left cell. Clear them first or choose a smaller range.");
               }
             }
           }
         }
-        // Compute the resulting values after merge/unmerge
-        const afterValues = res.values.map((row) => [...row]); // deep copy
-        if (mode === "merge") {
-          const topLeft = res.values[0][0];
-          // Set all cells to null except top-left gets the topLeft value
-          for (let r = 0; r < height; r++) {
-            for (let c = 0; c < width; c++) {
-              if (r === 0 && c === 0) {
-                afterValues[r][c] = topLeft;
-              } else {
-                afterValues[r][c] = null;
-              }
-            }
-          }
-        } else if (mode === "unmerge") {
-          // Unmerge: set all cells to the top-left value (the merged cell's value)
-          const topLeft = res.values[0][0];
-          for (let r = 0; r < height; r++) {
-            for (let c = 0; c < width; c++) {
-              afterValues[r][c] = topLeft;
-            }
-          }
-        }
-        const pending: PendingWrite = {
-          id: `w${++writeSeq}`,
+        const previousState = await host.getMergeState(address);
+        const pending: PendingMerge = {
+          id: `m${++writeSeq}`,
           address,
           note: note ?? (mode === "merge" ? `Merge ${address}` : `Unmerge ${address}`),
-          values: afterValues,
-          before: res.values,
+          mode,
+          previousState,
         };
-        stageWrite(pending);
+        stageMerge?.(pending);
         return ok(call, {
           staged: true,
           address,
+          mode,
           message:
-            `Shown to the user as a before/after diff awaiting their approval. ${mode === "merge" ? "Merging" : "Unmerging"} the range into a single cell (top‑left). Tell the user what you have proposed and why — do not claim it has been applied.`,
+            `Shown to the user as a proposal awaiting their approval. The range would be ${mode === "merge" ? "merged into its top-left cell" : "unmerged into individual cells"}.` +
+            " Tell the user what you have proposed and why — do not claim it has been applied.",
         });
-      }      case "propose_insert_rows": {
+      }
+      case "propose_insert_rows": {
         const address = str(call.args, "address");
         const atRow = int(call.args, "atRow");
         const count = int(call.args, "count") ?? 1;
