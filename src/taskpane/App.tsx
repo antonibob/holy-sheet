@@ -6,13 +6,14 @@ import {
 } from "../model/client.js";
 import { SYSTEM_PROMPT } from "../model/tools.js";
 import type { ToolCall, ToolResult } from "../model/tools.js";
-import { createExecutor, type PendingChart, type PendingFormat, type PendingFreezePanes, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite, type PendingHyperlink, type PendingComment } from "../office/executor.js";
+import { createExecutor, type PendingChart, type PendingFormat, type PendingFreezePanes, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite, type PendingHyperlink, type PendingComment, type PendingMerge } from "../office/executor.js";
 import {
   applyChart,
   applyComment,
   applyFormat,
   applyFreezePanes,
   applyHyperlink,
+  applyMerge,
   applyNote,
   applyWrite,
   excelHost,
@@ -20,12 +21,14 @@ import {
   revertFormat,
   revertFreezePanes,
   revertHyperlink,
+  revertMerge,
   revertNote,
   revertWrite,
   revertComment,
   type AppliedFormat,
   type AppliedFreezePanes,
   type AppliedHyperlink,
+  type AppliedMerge,
   type AppliedNote,
   type AppliedWrite,
   type AppliedComment,
@@ -167,6 +170,14 @@ type Entry =
       comment: PendingComment;
       status: "pending" | "applied" | "reverted" | "rejected";
       applied?: AppliedComment;
+      error?: string;
+    }
+  | {
+      kind: "merge";
+      id: string;
+      merge: PendingMerge;
+      status: "pending" | "applied" | "reverted" | "rejected";
+      applied?: AppliedMerge;
       error?: string;
     };
 
@@ -332,6 +343,44 @@ function HyperlinkCard({ entry, onAccept, onReject, onRevert }: {
       {status === "pending" && (
         <div className="write-actions">
           <button className="btn primary" onClick={onAccept}>{removing ? "Remove link" : "Add link"}</button>
+          <button className="btn ghost" onClick={onReject}>Discard</button>
+        </div>
+      )}
+      {status === "applied" && (
+        <div className="write-actions">
+          <span className="write-state">Applied</span>
+          <button className="btn ghost" onClick={onRevert}>Undo</button>
+        </div>
+      )}
+      {status === "reverted" && <div className="write-state">Reverted</div>}
+      {status === "rejected" && <div className="write-state">Discarded — sheet unchanged</div>}
+    </div>
+  );
+}
+
+/** Preview card for a staged merge/unmerge proposal. */
+function MergeRangeCard({ entry, onAccept, onReject, onRevert }: {
+  entry: Extract<Entry, { kind: "merge" }>;
+  onAccept: () => void;
+  onReject: () => void;
+  onRevert: () => void;
+}) {
+  const { merge, status } = entry;
+  return (
+    <div className={`write-card ${status}`}>
+      <div className="write-head">
+        <span className="write-note">{merge.note}</span>
+        <span className="write-addr">{merge.address}</span>
+      </div>
+      <div className="format-preview">
+        {merge.mode === "merge"
+          ? "Merge these cells into one (top-left value is kept)"
+          : "Unmerge these cells back into individual cells"}
+      </div>
+      {entry.error && <div className="write-error">{entry.error}</div>}
+      {status === "pending" && (
+        <div className="write-actions">
+          <button className="btn primary" onClick={onAccept}>{merge.mode === "merge" ? "Merge" : "Unmerge"}</button>
           <button className="btn ghost" onClick={onReject}>Discard</button>
         </div>
       )}
@@ -749,6 +798,35 @@ export function App() {
     [patch],
   );
 
+  const acceptMerge = useCallback(
+    async (id: string, pending: PendingMerge) => {
+      try {
+        const applied = await applyMerge(pending);
+        patch(id, (e) => (e.kind === "merge" ? { ...e, status: "applied", applied } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "merge" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
+  const revertMergeEntry = useCallback(
+    async (id: string, applied?: AppliedMerge) => {
+      if (!applied) return;
+      try {
+        await revertMerge(applied);
+        patch(id, (e) => (e.kind === "merge" ? { ...e, status: "reverted" } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "merge" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
   const acceptComment = useCallback(
     async (id: string, pending: PendingComment) => {
       try {
@@ -923,6 +1001,7 @@ export function App() {
         stageFreezePanes: (freeze) => push({ kind: "freeze", id: nextId(), freeze, status: "pending" }),
         stageHyperlink: (hyperlink) => push({ kind: "hyperlink", id: nextId(), hyperlink, status: "pending" }),
         stageComment: (comment) => push({ kind: "comment", id: nextId(), comment, status: "pending" }),
+        stageMerge: (merge) => push({ kind: "merge", id: nextId(), merge, status: "pending" }),
       });
 
       convo.current = trimHistory([...convo.current, { role: "user", content: prompt }]);
@@ -1246,6 +1325,16 @@ export function App() {
                   onAccept={() => void acceptComment(e.id, e.comment)}
                   onReject={() => patch(e.id, (x) => (x.kind === "comment" ? { ...x, status: "rejected" } : x))}
                   onRevert={() => void revertCommentEntry(e.id, e.applied)}
+                />
+              );
+            case "merge":
+              return (
+                <MergeRangeCard
+                  key={e.id}
+                  entry={e}
+                  onAccept={() => void acceptMerge(e.id, e.merge)}
+                  onReject={() => patch(e.id, (x) => (x.kind === "merge" ? { ...x, status: "rejected" } : x))}
+                  onRevert={() => void revertMergeEntry(e.id, e.applied)}
                 />
               );
             case "error":
