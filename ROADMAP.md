@@ -41,6 +41,16 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-29 Merge/unmerge parity increment (general gap beyond the 11 items):
+  staged propose_merge_range tool (merge/unmerge a range via the Office.js
+  merge channel — range.merge(null)/unmerge() with getMergedAreasOrNull for
+  undo state; refusal to discard non-empty cells outside the top-left,
+  PendingMerge approval flow, MergeRangeCard, step label, system-prompt
+  bullet), 7 new tests. Branch auto/merge-cells: nemotron's draft was broken
+  (tools.ts syntax error — 12 test files failed to transform; no host merge
+  channel, merges were faked through the value channel; zero tests) and was
+  rebuilt by the orchestrator. PR #43 verified (293/293 vitest + tsc clean +
+  bench 6/6 on branch, again on main post-merge) and merged 2026-12-29.
 - 2026-12-28 Cell comments parity increment (general gap beyond the 11 items):
   staged propose_comment tool (add/replace/delete a threaded comment on ONE
   cell via the Office.js comments channel, undo-safe PendingWrite approval
