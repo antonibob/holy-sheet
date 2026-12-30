@@ -35,6 +35,9 @@ import type {
   MergeState,
   PendingMerge,
   AppliedMerge,
+  AutoFilterState,
+  PendingAutoFilter,
+  AppliedAutoFilter,
   RawSheetContext,
   ReadResult,
 } from "./executor.js";
@@ -102,6 +105,13 @@ interface CommentCollectionLike extends Loadable {
   add(text: string, author?: string, date?: Date): CommentLike;
 }
 
+/** Minimal shape of worksheet.autoFilter used by the AutoFilter tool. */
+interface AutoFilterLike extends Loadable {
+  criteria?: unknown[][];
+  apply(range: RangeLike): void;
+  clear(): void;
+}
+
 interface SheetLike extends Loadable {
   name: string;
   getUsedRangeOrNullObject(): RangeLike;
@@ -114,6 +124,7 @@ interface SheetLike extends Loadable {
     unfreeze(): void;
     getLocationOrNullObject(): RangeLike;
   };
+  autoFilter: AutoFilterLike;
 }
 
 interface ContextLike {
@@ -416,6 +427,9 @@ export const excelHost: Host = {
   getMergeState,
   applyMerge,
   revertMerge,
+  getAutoFilterState,
+  applyAutoFilter,
+  revertAutoFilter,
   getFreezePanes: getFreezeState,
   async setFreezePanes(frozenRows: number, frozenColumns: number): Promise<void> {
     await excelOrThrow().run(async (ctx) => {
@@ -514,6 +528,8 @@ export async function revertNote(applied: AppliedNote): Promise<void> {
 }
 // Re-exported so App.tsx can name the applied-merge type alongside its peers.
 export type { AppliedMerge };
+// Re-exported so App.tsx can name the applied-autofilter type alongside its peers.
+export type { AppliedAutoFilter };
 
 /** Read whether a range currently sits inside one merged area. */
 export async function getMergeState(address: string): Promise<MergeState> {
@@ -556,6 +572,53 @@ export async function revertMerge(applied: AppliedMerge): Promise<void> {
       range.merge!(null);
     } else {
       range.unmerge!();
+    }
+    await ctx.sync();
+  });
+}
+
+/** Read whether the active worksheet's AutoFilter has any filter criteria set. */
+export async function getAutoFilterState(): Promise<AutoFilterState> {
+  return excelOrThrow().run(async (ctx) => {
+    const sheet = ctx.workbook.worksheets.getActiveWorksheet();
+    const af = sheet.autoFilter;
+    af.load("criteria");
+    await ctx.sync();
+    const criteria = af.criteria ?? [];
+    const applied = criteria.some((col) => Array.isArray(col) && col.some((c) => c != null));
+    return { applied };
+  });
+}
+
+/**
+ * Apply or clear an AutoFilter, after the user accepted the proposal. apply()
+ * puts filter dropdowns on the range's first row; clear() removes the
+ * worksheet's AutoFilter entirely.
+ */
+export async function applyAutoFilter(pending: PendingAutoFilter): Promise<AppliedAutoFilter> {
+  const previousState = await getAutoFilterState();
+  await excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, pending.address);
+    if (pending.mode === "apply") {
+      sheet.autoFilter.apply(sheet.getRange(rangeAddress));
+    } else {
+      sheet.autoFilter.clear();
+    }
+    await ctx.sync();
+  });
+  return { address: pending.address, previousState };
+}
+
+/** Restore the AutoFilter state captured before an apply/clear proposal was applied. */
+export async function revertAutoFilter(applied: AppliedAutoFilter): Promise<void> {
+  await excelOrThrow().run(async (ctx) => {
+    const sheet = ctx.workbook.worksheets.getActiveWorksheet();
+    if (applied.previousState.applied) {
+      // The filter was on before; put dropdowns back on the proposal's range.
+      const { rangeAddress } = await resolveSheet(ctx, applied.address);
+      sheet.autoFilter.apply(sheet.getRange(rangeAddress));
+    } else {
+      sheet.autoFilter.clear();
     }
     await ctx.sync();
   });

@@ -668,6 +668,33 @@ export const TOOLS: ToolSchema[] = [
         additionalProperties: false,
       },
     },
+  },
+  {
+    type: "function",
+    function: {
+      name: "propose_autofilter",
+      description: "Stage applying or clearing an AutoFilter on a range for the user to review. This does NOT modify the sheet — it shows a proposal the user accepts or rejects. Applying adds filter dropdown arrows to the range's header row; clearing removes the worksheet's AutoFilter entirely.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: {
+            type: "string",
+            description: "A1-style range address including the header row, e.g. \"A1:D200\" or \"Sheet2!A1:D200\". The first row becomes the filter header.",
+          },
+          mode: {
+            type: "string",
+            enum: ["apply", "clear"],
+            description: "Whether to apply an AutoFilter to the range or clear the worksheet's AutoFilter.",
+          },
+          note: {
+            type: "string",
+            description: "One short line telling the user what this change does, shown above the proposal.",
+          },
+        },
+        required: ["address", "mode"],
+        additionalProperties: false,
+      },
+    },
   }
 ];
 
@@ -682,6 +709,7 @@ How you work:
 - To empty a range's contents (values and formulas), propose propose_clear_range — it stages a before/after diff the user approves; formatting and notes survive, only the typed contents go. Never claim cells were cleared.
 - To freeze or unfreeze panes (keep headers visible while scrolling), propose propose_freeze_panes — it stages a proposal the user approves; freezing at "B2" locks row 1 and column A, and unfreeze: true removes frozen panes. Never claim panes are frozen or unfrozen.
 - To set or remove a hyperlink on a cell, propose propose_hyperlink — it stages a proposal the user approves; setting a hyperlink where one exists replaces it; the previous hyperlink is kept for undo. Never claim the hyperlink is set or removed.
+- To add or remove an AutoFilter (filter dropdowns on a header row), propose propose_autofilter — it stages a proposal the user approves; mode "apply" adds dropdowns to the range's first row, mode "clear" removes the worksheet's AutoFilter. Never claim the AutoFilter is applied or cleared.
 - To merge or unmerge a range of cells, propose propose_merge_range — it stages a proposal the user approves; merging combines the range into the top-left cell, unmerging splits a merged cell. When merging, refuses if the range contains non-empty cells outside the top-left cell (matching Office.js behavior). Never claim the merge/unmerge is applied.
 - You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
 - For formatting, use propose_format (colours, bold/italic, number formats, conditional rules like red-for-negatives) rather than describing what the user should format by hand.

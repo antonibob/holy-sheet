@@ -94,6 +94,12 @@ export interface Host {
   applyMerge?(pending: PendingMerge): Promise<AppliedMerge>;
   /** Revert an applied merge/unmerge. */
   revertMerge?(applied: AppliedMerge): Promise<void>;
+  /** Reads whether the worksheet has an AutoFilter. Optional: hosts without AutoFilter support fail gracefully. */
+  getAutoFilterState?(address: string): Promise<AutoFilterState>;
+  /** Applies or clears an AutoFilter. Optional: hosts without AutoFilter support fail gracefully. */
+  applyAutoFilter?(pending: PendingAutoFilter): Promise<AppliedAutoFilter>;
+  /** Revert an applied AutoFilter change. */
+  revertAutoFilter?(applied: AppliedAutoFilter): Promise<void>;
 }
 
 /** A change awaiting the user's yes/no. Never applied by the executor. */
@@ -337,6 +343,30 @@ export interface AppliedMerge {
   previousState: MergeState;
 }
 
+/** The AutoFilter state of a worksheet: whether a filter is currently on. */
+export interface AutoFilterState {
+  /** True when the worksheet's AutoFilter has filter criteria set. */
+  applied: boolean;
+}
+
+/** An AutoFilter apply/clear proposal awaiting the user's yes/no. Never applied by the executor. */
+export interface PendingAutoFilter {
+  id: string;
+  address: string;
+  /** One short line telling the user what this change does, shown above the proposal. */
+  note: string;
+  mode: "apply" | "clear";
+  /** The AutoFilter state before the change (for undo). */
+  previousState: AutoFilterState;
+}
+
+/** Everything needed to put a worksheet's AutoFilter back. */
+export interface AppliedAutoFilter {
+  address: string;
+  /** The AutoFilter state before we changed it. */
+  previousState: AutoFilterState;
+}
+
 export interface ExecutorDeps {
   host: Host;
   /** Shows the user a diff; returns what the model is told. */
@@ -358,6 +388,8 @@ export interface ExecutorDeps {
   stageComment?: (comment: PendingComment) => void;
   /** Shows the user a merge/unmerge proposal. */
   stageMerge?: (merge: PendingMerge) => void;
+  /** Shows the user an AutoFilter apply/clear proposal. */
+  stageAutoFilter?: (autofilter: PendingAutoFilter) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -642,7 +674,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes, stageHyperlink, stageComment, stageMerge } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes, stageHyperlink, stageComment, stageMerge, stageAutoFilter } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -1217,6 +1249,43 @@ export function createExecutor(deps: ExecutorDeps) {
           mode,
           message:
             `Shown to the user as a proposal awaiting their approval. The range would be ${mode === "merge" ? "merged into its top-left cell" : "unmerged into individual cells"}.` +
+            " Tell the user what you have proposed and why — do not claim it has been applied.",
+        });
+      }
+      case "propose_autofilter": {
+        const address = str(call.args, "address");
+        const modeStr = str(call.args, "mode");
+        const note = str(call.args, "note");
+        if (!address) {
+          return fail(call, "propose_autofilter needs an `address`, e.g. \"A1:D200\" or \"Sheet2!A1:D200\".");
+        }
+        if (modeStr !== "apply" && modeStr !== "clear") {
+          return fail(call, "propose_autofilter needs `mode` set to \"apply\" or \"clear\".");
+        }
+        const mode = modeStr;
+        // Refuse obviously invalid ranges before touching the host.
+        const bare = address.includes("!") ? address.slice(address.indexOf("!") + 1) : address;
+        if (!/^\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?$/.test(bare)) {
+          return fail(call, `\`${address}\` is not a valid A1-style range, e.g. "A1:D200" or "Sheet2!A1:D200".`);
+        }
+        if (!host.getAutoFilterState || !host.applyAutoFilter || !host.revertAutoFilter) {
+          return fail(call, "This host does not support AutoFilter.");
+        }
+        const previousState = await host.getAutoFilterState(address);
+        const pending: PendingAutoFilter = {
+          id: `af${++writeSeq}`,
+          address,
+          note: note ?? (mode === "apply" ? `AutoFilter ${address}` : `Clear AutoFilter`),
+          mode,
+          previousState,
+        };
+        stageAutoFilter?.(pending);
+        return ok(call, {
+          staged: true,
+          address,
+          mode,
+          message:
+            `Shown to the user as a proposal awaiting their approval. The worksheet's AutoFilter would be ${mode === "apply" ? `applied to ${address} (its first row becomes the filter header)` : "cleared"}.` +
             " Tell the user what you have proposed and why — do not claim it has been applied.",
         });
       }
