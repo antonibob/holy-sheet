@@ -41,6 +41,13 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-30 AutoFilter parity increment (general gap, sort/filter item #7 follow-on):
+  staged propose_autofilter tool (apply an AutoFilter to a range or clear the
+  worksheet's filter — Office.js worksheet.autoFilter.apply(range)/clear(),
+  prior state captured for undo; refusal on invalid A1 ranges, PendingAutoFilter
+  approval flow, AutoFilterCard, step label, system-prompt bullet), 8 new
+  tests (tests/autofilter.test.ts), 301/301 tests, typecheck clean
+  (branch auto/autofilter).
 - 2026-12-29 Merge/unmerge parity increment (general gap beyond the 11 items):
   staged propose_merge_range tool (merge/unmerge a range via the Office.js
   merge channel — range.merge(null)/unmerge() with getMergedAreasOrNull for
