@@ -100,6 +100,12 @@ export interface Host {
   applyAutoFilter?(pending: PendingAutoFilter): Promise<AppliedAutoFilter>;
   /** Revert an applied AutoFilter change. */
   revertAutoFilter?(applied: AppliedAutoFilter): Promise<void>;
+  /** Reads a range's current data validation. Optional: hosts without support fail gracefully. */
+  getDataValidationState?(address: string): Promise<DataValidationState>;
+  /** Applies or clears data validation. Optional: hosts without support fail gracefully. */
+  applyDataValidation?(pending: PendingDataValidation): Promise<AppliedDataValidation>;
+  /** Revert an applied data validation change. */
+  revertDataValidation?(applied: AppliedDataValidation): Promise<void>;
 }
 
 /** A change awaiting the user's yes/no. Never applied by the executor. */
@@ -367,6 +373,37 @@ export interface AppliedAutoFilter {
   previousState: AutoFilterState;
 }
 
+/** A range's data-validation state (for undo). */
+export interface DataValidationState {
+  /** True when the range already carries a dropdown (list) validation. */
+  hasList: boolean;
+  /** Existing dropdown choices (empty when hasList is false). */
+  items: string[];
+  /** Whether blanks are currently allowed. */
+  allowBlank: boolean;
+}
+
+/** A data-validation list/clear proposal awaiting the user's yes/no. Never applied by the executor. */
+export interface PendingDataValidation {
+  id: string;
+  address: string;
+  /** One short line telling the user what this change does, shown above the proposal. */
+  note: string;
+  mode: "list" | "clear";
+  /** Dropdown choices (empty for clear). */
+  items: string[];
+  allowBlank: boolean;
+  /** The data validation state before the change (for undo). */
+  previousState: DataValidationState;
+}
+
+/** Everything needed to put a range's data validation back. */
+export interface AppliedDataValidation {
+  address: string;
+  /** The data validation state before we changed it. */
+  previousState: DataValidationState;
+}
+
 export interface ExecutorDeps {
   host: Host;
   /** Shows the user a diff; returns what the model is told. */
@@ -390,6 +427,8 @@ export interface ExecutorDeps {
   stageMerge?: (merge: PendingMerge) => void;
   /** Shows the user an AutoFilter apply/clear proposal. */
   stageAutoFilter?: (autofilter: PendingAutoFilter) => void;
+  /** Shows the user a data-validation list/clear proposal. */
+  stageDataValidation?: (validation: PendingDataValidation) => void;
 }
 
 const DEFAULT_SAMPLE_ROWS = 8;
@@ -674,7 +713,7 @@ export function aggregateRange(
 let writeSeq = 0;
 
 export function createExecutor(deps: ExecutorDeps) {
-  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes, stageHyperlink, stageComment, stageMerge, stageAutoFilter } = deps;
+  const { host, stageWrite, stageFormat, stageChart, stageSheetRename, stageSheetDelete, stageNote, stageFreezePanes, stageHyperlink, stageComment, stageMerge, stageAutoFilter, stageDataValidation } = deps;
 
   return async function execute(call: ToolCall): Promise<ToolResult> {
     switch (call.name) {
@@ -1286,6 +1325,69 @@ export function createExecutor(deps: ExecutorDeps) {
           mode,
           message:
             `Shown to the user as a proposal awaiting their approval. The worksheet's AutoFilter would be ${mode === "apply" ? `applied to ${address} (its first row becomes the filter header)` : "cleared"}.` +
+            " Tell the user what you have proposed and why — do not claim it has been applied.",
+        });
+      }
+      case "propose_data_validation": {
+        const address = str(call.args, "address");
+        const modeStr = str(call.args, "mode");
+        const note = str(call.args, "note");
+        if (!address) {
+          return fail(call, "propose_data_validation needs an `address`, e.g. \"B2:B20\" or \"Sheet2!B2:B20\".");
+        }
+        if (modeStr !== "list" && modeStr !== "clear") {
+          return fail(call, "propose_data_validation needs `mode` set to \"list\" or \"clear\".");
+        }
+        const mode = modeStr;
+        // Refuse obviously invalid ranges before touching the host.
+        const bare = address.includes("!") ? address.slice(address.indexOf("!") + 1) : address;
+        if (!/^\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?$/.test(bare)) {
+          return fail(call, `\`${address}\` is not a valid A1-style range, e.g. "B2:B20" or "Sheet2!B2:B20".`);
+        }
+        if (!host.getDataValidationState || !host.applyDataValidation || !host.revertDataValidation) {
+          return fail(call, "This host does not support data validation.");
+        }
+        const items: string[] = [];
+        if (mode === "list") {
+          if (!Array.isArray(call.args.items) || call.args.items.length === 0) {
+            return fail(call, "propose_data_validation needs a non-empty `items` array when mode is \"list\".");
+          }
+          if (call.args.items.length > 50) {
+            return fail(call, "propose_data_validation `items` supports at most 50 entries.");
+          }
+          for (const raw of call.args.items) {
+            if (typeof raw !== "string" || raw.trim() === "") {
+              return fail(call, "Each entry in `items` must be a non-empty string.");
+            }
+            if (raw.includes(",")) {
+              return fail(call, "Entries in `items` cannot contain commas.");
+            }
+            if (raw.length > 255) {
+              return fail(call, "Each entry in `items` must be 255 characters or fewer.");
+            }
+            items.push(raw);
+          }
+        }
+        const allowBlank = call.args.allowBlank === true;
+        const previousState = await host.getDataValidationState(address);
+        const pending: PendingDataValidation = {
+          id: `dv${++writeSeq}`,
+          address,
+          note: note ?? (mode === "list" ? `Add dropdown list to ${address}` : `Clear data validation from ${address}`),
+          mode,
+          items,
+          allowBlank,
+          previousState,
+        };
+        stageDataValidation?.(pending);
+        return ok(call, {
+          staged: true,
+          address,
+          mode,
+          items: mode === "list" ? items : undefined,
+          allowBlank: mode === "list" ? allowBlank : undefined,
+          message:
+            `Shown to the user as a proposal awaiting their approval. The range would ${mode === "list" ? `get a dropdown list with ${items.length} choice(s)` : "have its data validation cleared"}.` +
             " Tell the user what you have proposed and why — do not claim it has been applied.",
         });
       }

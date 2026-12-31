@@ -17,6 +17,7 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_comment: "Preparing a comment",
   propose_merge_range: "Preparing merge/unmerge",
   propose_autofilter: "Preparing AutoFilter",
+  propose_data_validation: "Preparing data validation",
   aggregate_range: "Summarising",
   reconcile_columns: "Reconciling",
   find_duplicates: "Checking for duplicates",
