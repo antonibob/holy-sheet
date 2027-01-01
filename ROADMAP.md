@@ -41,6 +41,15 @@ Baseline: 87/87 vitest tests passing.
   recon tests stay green — do not delete them.
 
 ## Done log
+- 2026-12-31 Data-validation (dropdown list) parity increment (general gap beyond
+  the 11 items): staged propose_data_validation tool (mode "list" adds an
+  in-cell dropdown over a range via the Office.js range.dataValidation channel;
+  mode "clear" removes data validation; prior list + allowBlank captured for
+  undo; invalid A1 ranges, bad modes, missing/empty/comma-containing/over-long
+  items and >50 entries refused; PendingDataValidation approval flow,
+  DataValidationCard, step label, system-prompt bullet), 10 new tests
+  (tests/data-validation.test.ts), 311/311 tests, typecheck clean (branch
+  auto/data-validation).
 - 2026-12-30 AutoFilter parity increment (general gap, sort/filter item #7 follow-on):
   staged propose_autofilter tool (apply an AutoFilter to a range or clear the
   worksheet's filter — Office.js worksheet.autoFilter.apply(range)/clear(),

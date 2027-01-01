@@ -38,6 +38,9 @@ import type {
   AutoFilterState,
   PendingAutoFilter,
   AppliedAutoFilter,
+  DataValidationState,
+  PendingDataValidation,
+  AppliedDataValidation,
   RawSheetContext,
   ReadResult,
 } from "./executor.js";
@@ -88,6 +91,8 @@ interface RangeLike extends Loadable {
   /** Split a merged area back into individual cells. */
   unmerge?(): void;
   format: RangeFormatLike;
+  /** Data validation rules on the range (Office.js dataValidation channel). */
+  dataValidation?: DataValidationLike;
   conditionalFormats: {
     add(...args: unknown[]): ConditionalFormatLike;
     getItem(id: string): ConditionalFormatLike;
@@ -109,6 +114,14 @@ interface CommentCollectionLike extends Loadable {
 interface AutoFilterLike extends Loadable {
   criteria?: unknown[][];
   apply(range: RangeLike): void;
+  clear(): void;
+}
+
+/** Minimal shape of range.dataValidation used by the data-validation tool. */
+interface DataValidationLike extends Loadable {
+  type?: string;
+  ignoreBlanks?: boolean;
+  rule?: { list?: { inCellDropDown?: boolean; source?: string } } | null;
   clear(): void;
 }
 
@@ -430,6 +443,9 @@ export const excelHost: Host = {
   getAutoFilterState,
   applyAutoFilter,
   revertAutoFilter,
+  getDataValidationState,
+  applyDataValidation,
+  revertDataValidation,
   getFreezePanes: getFreezeState,
   async setFreezePanes(frozenRows: number, frozenColumns: number): Promise<void> {
     await excelOrThrow().run(async (ctx) => {
@@ -530,6 +546,8 @@ export async function revertNote(applied: AppliedNote): Promise<void> {
 export type { AppliedMerge };
 // Re-exported so App.tsx can name the applied-autofilter type alongside its peers.
 export type { AppliedAutoFilter };
+// Re-exported so App.tsx can name the applied-data-validation type alongside its peers.
+export type { AppliedDataValidation };
 
 /** Read whether a range currently sits inside one merged area. */
 export async function getMergeState(address: string): Promise<MergeState> {
@@ -619,6 +637,64 @@ export async function revertAutoFilter(applied: AppliedAutoFilter): Promise<void
       sheet.autoFilter.apply(sheet.getRange(rangeAddress));
     } else {
       sheet.autoFilter.clear();
+    }
+    await ctx.sync();
+  });
+}
+
+/**
+ * Read a range's current list (dropdown) data validation. Returns the choices
+ * and whether blanks are allowed so an apply/clear proposal can be undone.
+ */
+export async function getDataValidationState(address: string): Promise<DataValidationState> {
+  return excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, address);
+    const range = sheet.getRange(rangeAddress);
+    const dv = range.dataValidation;
+    if (!dv) return { hasList: false, items: [], allowBlank: false };
+    dv.load("type,ignoreBlanks,rule");
+    await ctx.sync();
+    const source = dv.type === "List" && dv.rule?.list?.source ? dv.rule.list.source : "";
+    const items = source
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s !== "");
+    return { hasList: items.length > 0, items, allowBlank: dv.ignoreBlanks === true };
+  });
+}
+
+/**
+ * Apply or clear a dropdown list (data validation) after the user accepted
+ * the proposal. Uses the real Office.js Range.dataValidation channel.
+ */
+export async function applyDataValidation(pending: PendingDataValidation): Promise<AppliedDataValidation> {
+  const previousState = await getDataValidationState(pending.address);
+  await excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, pending.address);
+    const dv = sheet.getRange(rangeAddress).dataValidation;
+    if (!dv) throw new Error("This Excel version does not expose range.dataValidation.");
+    if (pending.mode === "list") {
+      dv.rule = { list: { inCellDropDown: true, source: pending.items.join(",") } };
+      dv.ignoreBlanks = pending.allowBlank;
+    } else {
+      dv.clear();
+    }
+    await ctx.sync();
+  });
+  return { address: pending.address, previousState };
+}
+
+/** Restore the data validation captured before an apply/clear proposal was applied. */
+export async function revertDataValidation(applied: AppliedDataValidation): Promise<void> {
+  await excelOrThrow().run(async (ctx) => {
+    const { sheet, rangeAddress } = await resolveSheet(ctx, applied.address);
+    const dv = sheet.getRange(rangeAddress).dataValidation;
+    if (!dv) throw new Error("This Excel version does not expose range.dataValidation.");
+    if (applied.previousState.hasList) {
+      dv.rule = { list: { inCellDropDown: true, source: applied.previousState.items.join(",") } };
+      dv.ignoreBlanks = applied.previousState.allowBlank;
+    } else {
+      dv.clear();
     }
     await ctx.sync();
   });

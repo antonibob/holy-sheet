@@ -6,7 +6,7 @@ import {
 } from "../model/client.js";
 import { SYSTEM_PROMPT } from "../model/tools.js";
 import type { ToolCall, ToolResult } from "../model/tools.js";
-import { createExecutor, type PendingChart, type PendingFormat, type PendingFreezePanes, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite, type PendingHyperlink, type PendingComment, type PendingMerge, type PendingAutoFilter } from "../office/executor.js";
+import { createExecutor, type PendingChart, type PendingFormat, type PendingFreezePanes, type PendingNote, type PendingSheetDelete, type PendingSheetRename, type PendingWrite, type PendingHyperlink, type PendingComment, type PendingMerge, type PendingAutoFilter, type PendingDataValidation } from "../office/executor.js";
 import {
   applyChart,
   applyComment,
@@ -15,6 +15,7 @@ import {
   applyHyperlink,
   applyMerge,
   applyAutoFilter,
+  applyDataValidation,
   applyNote,
   applyWrite,
   excelHost,
@@ -24,6 +25,7 @@ import {
   revertHyperlink,
   revertMerge,
   revertAutoFilter,
+  revertDataValidation,
   revertNote,
   revertWrite,
   revertComment,
@@ -32,6 +34,7 @@ import {
   type AppliedHyperlink,
   type AppliedMerge,
   type AppliedAutoFilter,
+  type AppliedDataValidation,
   type AppliedNote,
   type AppliedWrite,
   type AppliedComment,
@@ -189,6 +192,14 @@ type Entry =
       autofilter: PendingAutoFilter;
       status: "pending" | "applied" | "reverted" | "rejected";
       applied?: AppliedAutoFilter;
+      error?: string;
+    }
+  | {
+      kind: "data-validation";
+      id: string;
+      validation: PendingDataValidation;
+      status: "pending" | "applied" | "reverted" | "rejected";
+      applied?: AppliedDataValidation;
       error?: string;
     };
 
@@ -430,6 +441,44 @@ function AutoFilterCard({ entry, onAccept, onReject, onRevert }: {
       {status === "pending" && (
         <div className="write-actions">
           <button className="btn primary" onClick={onAccept}>{autofilter.mode === "apply" ? "Apply" : "Clear"}</button>
+          <button className="btn ghost" onClick={onReject}>Discard</button>
+        </div>
+      )}
+      {status === "applied" && (
+        <div className="write-actions">
+          <span className="write-state">Applied</span>
+          <button className="btn ghost" onClick={onRevert}>Undo</button>
+        </div>
+      )}
+      {status === "reverted" && <div className="write-state">Reverted</div>}
+      {status === "rejected" && <div className="write-state">Discarded — sheet unchanged</div>}
+    </div>
+  );
+}
+
+/** Preview card for a staged data-validation (dropdown list) proposal. */
+function DataValidationCard({ entry, onAccept, onReject, onRevert }: {
+  entry: Extract<Entry, { kind: "data-validation" }>;
+  onAccept: () => void;
+  onReject: () => void;
+  onRevert: () => void;
+}) {
+  const { validation, status } = entry;
+  return (
+    <div className={`write-card ${status}`}>
+      <div className="write-head">
+        <span className="write-note">{validation.note}</span>
+        <span className="write-addr">{validation.address}</span>
+      </div>
+      <div className="format-preview">
+        {validation.mode === "list"
+          ? `Dropdown list: ${validation.items.join(" · ")}${validation.allowBlank ? " (blanks allowed)" : ""}`
+          : "Clear data validation from this range"}
+      </div>
+      {entry.error && <div className="write-error">{entry.error}</div>}
+      {status === "pending" && (
+        <div className="write-actions">
+          <button className="btn primary" onClick={onAccept}>{validation.mode === "list" ? "Add dropdown" : "Clear"}</button>
           <button className="btn ghost" onClick={onReject}>Discard</button>
         </div>
       )}
@@ -905,6 +954,35 @@ export function App() {
     [patch],
   );
 
+  const acceptDataValidation = useCallback(
+    async (id: string, pending: PendingDataValidation) => {
+      try {
+        const applied = await applyDataValidation(pending);
+        patch(id, (e) => (e.kind === "data-validation" ? { ...e, status: "applied", applied } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "data-validation" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
+  const revertDataValidationEntry = useCallback(
+    async (id: string, applied?: AppliedDataValidation) => {
+      if (!applied) return;
+      try {
+        await revertDataValidation(applied);
+        patch(id, (e) => (e.kind === "data-validation" ? { ...e, status: "reverted" } : e));
+      } catch (err) {
+        patch(id, (e) =>
+          e.kind === "data-validation" ? { ...e, error: err instanceof Error ? err.message : String(err) } : e,
+        );
+      }
+    },
+    [patch],
+  );
+
   const acceptComment = useCallback(
     async (id: string, pending: PendingComment) => {
       try {
@@ -1081,6 +1159,7 @@ export function App() {
         stageComment: (comment) => push({ kind: "comment", id: nextId(), comment, status: "pending" }),
         stageMerge: (merge) => push({ kind: "merge", id: nextId(), merge, status: "pending" }),
         stageAutoFilter: (autofilter) => push({ kind: "autofilter", id: nextId(), autofilter, status: "pending" }),
+        stageDataValidation: (validation) => push({ kind: "data-validation", id: nextId(), validation, status: "pending" }),
       });
 
       convo.current = trimHistory([...convo.current, { role: "user", content: prompt }]);
@@ -1424,6 +1503,16 @@ export function App() {
                   onAccept={() => void acceptAutoFilter(e.id, e.autofilter)}
                   onReject={() => patch(e.id, (x) => (x.kind === "autofilter" ? { ...x, status: "rejected" } : x))}
                   onRevert={() => void revertAutoFilterEntry(e.id, e.applied)}
+                />
+              );
+            case "data-validation":
+              return (
+                <DataValidationCard
+                  key={e.id}
+                  entry={e}
+                  onAccept={() => void acceptDataValidation(e.id, e.validation)}
+                  onReject={() => patch(e.id, (x) => (x.kind === "data-validation" ? { ...x, status: "rejected" } : x))}
+                  onRevert={() => void revertDataValidationEntry(e.id, e.applied)}
                 />
               );
             case "error":
