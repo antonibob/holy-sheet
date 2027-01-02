@@ -731,6 +731,37 @@ export const TOOLS: ToolSchema[] = [
         additionalProperties: false,
       },
     },
+  },
+  {
+    type: "function",
+    function: {
+      name: "propose_column_width",
+      description: "Stage setting column width (autofit or explicit width) on a range for the user to review. This does NOT modify the sheet — it shows a proposal the user accepts or rejects. mode \"autofit\" runs autofitColumns() on the range; mode \"width\" sets each column's format.columnWidth to the given width (in points, per Office.js). The width is applied per column individually so undo restores each column's prior width.",
+      parameters: {
+        type: "object",
+        properties: {
+          address: {
+            type: "string",
+            description: "A1-style range address, e.g. \"A1:D200\" or \"Sheet2!A1:D200\". The columns spanned by the address are the ones affected.",
+          },
+          mode: {
+            type: "string",
+            enum: ["autofit", "width"],
+            description: "Whether to autofit the columns or set an explicit width.",
+          },
+          width: {
+            type: "number",
+            description: "Column width in points (required when mode is \"width\"). Must be between 1 and 2000.",
+          },
+          note: {
+            type: "string",
+            description: "One short line telling the user what this change does, shown above the proposal.",
+          },
+        },
+        required: ["address", "mode"],
+        additionalProperties: false,
+      },
+    },
   }
 ];
 
@@ -747,6 +778,7 @@ How you work:
 - To set or remove a hyperlink on a cell, propose propose_hyperlink — it stages a proposal the user approves; setting a hyperlink where one exists replaces it; the previous hyperlink is kept for undo. Never claim the hyperlink is set or removed.
 - To add or remove an AutoFilter (filter dropdowns on a header row), propose propose_autofilter — it stages a proposal the user approves; mode "apply" adds dropdowns to the range's first row, mode "clear" removes the worksheet's AutoFilter. Never claim the AutoFilter is applied or cleared.
 - To add a dropdown list to cells (data validation), propose propose_data_validation — it stages a proposal the user approves; mode "list" adds a dropdown with your items choices (1-50 entries, no commas), mode "clear" removes data validation from the range. Never claim the dropdown or validation is applied or cleared.
+- To set column width (autofit or explicit width), propose propose_column_width — it stages a proposal the user approves; mode "autofit" autofits the columns, mode "width" sets each column's width in points. Never claim the width is set.
 - To merge or unmerge a range of cells, propose propose_merge_range — it stages a proposal the user approves; merging combines the range into the top-left cell, unmerging splits a merged cell. When merging, refuses if the range contains non-empty cells outside the top-left cell (matching Office.js behavior). Never claim the merge/unmerge is applied.
 - You cannot write to the sheet directly. propose_write stages a diff the user accepts or rejects; propose_chart works the same way for charts (column, bar, line, pie) over a range. Say "I've proposed…", never "I've written…".
 - For formatting, use propose_format (colours, bold/italic, number formats, conditional rules like red-for-negatives) rather than describing what the user should format by hand.
